@@ -160,7 +160,7 @@
                         <DockPanel x:Name="FadeOutRow" Margin="0,0,0,10"><TextBlock x:Name="FadeOutValue" DockPanel.Dock="Right" Style="{StaticResource Caption}"/><TextBlock Text="Fade out"/></DockPanel>
                         <Slider x:Name="FadeOutSlider" Minimum="0" Maximum="5" Margin="0,-6,0,10" ValueChanged="Prop_Changed"/>
                         <DockPanel x:Name="SpeedRow" Margin="0,0,0,10"><TextBlock x:Name="SpeedValue" DockPanel.Dock="Right" Style="{StaticResource Caption}"/><TextBlock Text="Speed"/></DockPanel>
-                        <Slider x:Name="SpeedSlider" Minimum="0.25" Maximum="4" Margin="0,-6,0,10" ValueChanged="Prop_Changed"/>
+                        <Slider x:Name="SpeedSlider" Minimum="-2" Maximum="4.3219" Margin="0,-6,0,10" ValueChanged="Prop_Changed" ToolTip="From 0.25x (slow) to 20x (fast). The slider is spaced evenly in how many times faster or slower, so the slow end stays fine to set."/>
                         <Button x:Name="RampButton" Content="Speed ramp at the playhead…" Height="30" Margin="0,0,0,12" HorizontalAlignment="Left" Padding="12,0" Click="Ramp_Click" ToolTip="Slow-mo, hero time and more, starting where the playhead is"/>
                         <StackPanel x:Name="WordsPanel">
                             <TextBlock Text="Words" Margin="0,0,0,4"/>

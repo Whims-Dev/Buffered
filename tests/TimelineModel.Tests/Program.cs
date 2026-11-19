@@ -295,4 +295,10 @@ Project Base() => Project.Empty((TrackKind.Video, "V1"), (TrackKind.Video, "V2")
   var portable = file.MapSources(x => @"media\" + System.IO.Path.GetFileName(x));
   Check(portable.Pool![0] == @"media\boom.wav" && portable.ResolveFrom(@"E:\Pack").Pool![1] == @"E:\Pack\media\logo.png", "the pool's paths follow the edit when it is made portable and opened again"); }
 
+// Speed limits
+{ var v = Clip(0, 20); var pj = Base().Add(0, v)!;
+  var fast = pj.SetProps(v.Id, o => o with { Speed = 16 }); Check(Near(fast.Find(v.Id)!.Props.Speed, 16) && Near(fast.Find(v.Id)!.Length, 1.25), "an item can be played 16 times faster, and is that much shorter");
+  var over = pj.SetProps(v.Id, o => o with { Speed = 500 }); Check(Near(over.Find(v.Id)!.Props.Speed, Effects.MaxSpeed), "faster than the limit is held at the limit");
+  var slow = pj.SetProps(v.Id, o => o with { Speed = 0.01 }); Check(Near(slow.Find(v.Id)!.Props.Speed, Effects.MinSpeed), "slower than the limit is held at the limit"); }
+
 Console.WriteLine(fails == 0 ? "all passed" : $"{fails} FAILED"); return fails;

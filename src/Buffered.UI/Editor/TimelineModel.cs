@@ -163,6 +163,8 @@ public sealed record TimelineItem(Guid Id, ItemKind Kind, string Source, double 
 /// </summary>
 public static class Effects
 {
+    /// <summary>The slowest and fastest an item can be played (the Speed property).</summary>
+    public const double MinSpeed = 0.1, MaxSpeed = 20;
     public const string Transition = "transition", Shake = "shake";
     public const string LegacyDipBlack = "dip-black", LegacyDipWhite = "dip-white";   // what an early build saved; read as a transition with that colour
     public static readonly (string Id, string Name)[] All = { (Transition, "Transition"), (Shake, "Shake") };
@@ -420,7 +422,7 @@ public sealed record Project(ImmutableList<Track> Tracks, ImmutableList<double>?
         {
             Opacity = Math.Clamp(np.Opacity, 0, 1),
             Volume = Math.Max(0, np.Volume),
-            Speed = Math.Clamp(np.Speed, 0.1, 8),
+            Speed = Math.Clamp(np.Speed, Effects.MinSpeed, Effects.MaxSpeed),
             PosX = Math.Clamp(np.PosX, 0, 1), PosY = Math.Clamp(np.PosY, 0, 1),
             Scale = Math.Clamp(np.Scale, 0.05, 6), TextSize = Math.Clamp(np.TextSize, 0.02, 0.5), Rotation = Math.Clamp(np.Rotation, -360, 360),
             CropL = Math.Clamp(np.CropL, 0, 0.9), CropT = Math.Clamp(np.CropT, 0, 0.9), CropR = Math.Clamp(np.CropR, 0, 0.9), CropB = Math.Clamp(np.CropB, 0, 0.9),
@@ -591,7 +593,7 @@ public sealed record Project(ImmutableList<Track> Tracks, ImmutableList<double>?
             {
                 double len = Math.Min(segments[k].Source, m.SourceOut - cursor);
                 if (len < 0.02) break;
-                double speed = Math.Clamp(segments[k].Speed, 0.1, 8);
+                double speed = Math.Clamp(segments[k].Speed, Effects.MinSpeed, Effects.MaxSpeed);
                 pieces.Add(m with { Id = Guid.NewGuid(), SourceIn = cursor, SourceOut = cursor + len, Start = at, LinkId = Link(k),
                                     Props = m.Props.Slice((cursor - m.SourceIn) / sp, len / sp) with { Speed = speed, FadeIn = 0, FadeOut = 0 } });
                 at += len / speed; cursor += len;

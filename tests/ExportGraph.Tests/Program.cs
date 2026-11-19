@@ -13,6 +13,7 @@ var p = p0.Add(1, v1)!.Add(1, v2)!.Add(2, snd)!.Add(0, txt)!;
 var plan = ExportGraph.Build(p, o, i => i.Kind == ItemKind.Audio ? "x.pcm" : null, i => "x.png", s => (1920, 1080));
 Check(plan.FilterGraph.Contains("overlay") && plan.FilterGraph.Contains("fade=t=in") && plan.FilterGraph.Contains("adelay") == false && plan.HasAudio, "the graph has the picture layers, the fade and the sound");
 Check(Math.Abs(plan.Duration - 8) < 1e-6, "its length is the edit's length");
+Check(Math.Abs(ExportGraph.TempoSteps(20).Aggregate(1.0, (a, b) => a * b) - 20) < 1e-9 && ExportGraph.TempoSteps(20).All(t => t >= 0.5 && t <= 2), "the sound can be sped up 20 times in steps ffmpeg accepts");
 Check(ExportGraph.TempoSteps(4).SequenceEqual(new[] { 2.0, 2.0 }) && ExportGraph.TempoSteps(1).Count() == 0, "big speed changes are made in steps");
 
 // Really run it, when this machine can
@@ -127,6 +128,10 @@ if (haveFfmpeg && File.Exists(clip))
     Console.WriteLine($"      flash 1.1s={Mean(fl):0} plain={Mean(pl):0}   hold 1.5s={Mean(Frame(holdF, 1.5)):0} 2.0s={Mean(Frame(holdF, 2.0)):0} 2.9s={Mean(Frame(holdF, 2.9)):0}");
     Check(r4 == 0 && Mean(fl) != Mean(pl) && Math.Abs(Mean(Frame(flashF, 1.1)) - Mean(Frame(plainOut, 1.1))) > 15 && Math.Abs(Mean(Frame(flashF, 0.5)) - Mean(Frame(plainOut, 0.5))) < 3, "a transition with an early peak is a flash: strong at the start of it and gone by the end");
     Check(r5 == 0 && Mean(Frame(holdF, 1.6)) < 12 && Mean(Frame(holdF, 2.0)) < 12 && Mean(Frame(holdF, 2.9)) > 20 && Mean(Frame(holdF, 0.5)) > 40, "a transition with a hold stays dark for a while");
+    var fastItem = cv0 with { Id = Guid.NewGuid(), Props = new ItemProps(Speed: 16) };
+    string fastOut = Path.Combine(dir, "fast.mp4");
+    int rf = RunFx(Project.Empty((TrackKind.Video, "V")).Add(0, fastItem)!, fastOut);
+    Check(rf == 0 && File.Exists(fastOut) && new FileInfo(fastOut).Length > 1000 && Math.Abs(Project.Empty((TrackKind.Video, "V")).Add(0, fastItem)!.Duration - 0.25) < 1e-6, "an item played 16 times faster exports, and lasts a sixteenth of the time");
     Check(ExportGraph.ExtraFiltersFor(baseP.Add(0, Fx(Effects.Shake, 1.0, 0.6))!).Contains("split"), "a shake says it needs the split filter");
 }
 

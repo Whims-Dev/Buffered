@@ -731,7 +731,7 @@ public partial class AdvancedEditor : UserControl
             OpacitySlider.Value = it.Props.ValueAt(KeyProp.Opacity, at) * 100;
             VolumeSlider.Value = it.Props.ValueAt(KeyProp.Volume, at) * 100;
             FadeInSlider.Value = it.Fades.In; FadeOutSlider.Value = it.Fades.Out;
-            SpeedSlider.Value = gif ? it.Props.GifSpeed : it.Props.Speed;
+            SpeedSlider.Value = Math.Log2(Math.Clamp(gif ? it.Props.GifSpeed : it.Props.Speed, Effects.MinSpeed, Effects.MaxSpeed));
             SizeSlider.Value = it.Props.ValueAt(KeyProp.TextSize, at) * 100; ScaleSlider.Value = it.Props.ValueAt(KeyProp.Scale, at) * 100;
             PosXSlider.Value = it.Props.ValueAt(KeyProp.PosX, at) * 100; PosYSlider.Value = it.Props.ValueAt(KeyProp.PosY, at) * 100;
             RotateSlider.Value = it.Props.ValueAt(KeyProp.Rotation, at);
@@ -745,6 +745,13 @@ public partial class AdvancedEditor : UserControl
         finally { _uiBusy = false; }
     }
 
+    /// <summary>The speed the slider is at (it is spaced by powers of two, with a little stickiness at normal speed).</summary>
+    private static double SpeedFromSlider(double v)
+    {
+        double s = Math.Pow(2, v);
+        return Math.Abs(s - 1) < 0.04 ? 1 : Math.Round(Math.Clamp(s, Effects.MinSpeed, Effects.MaxSpeed), 2);
+    }
+
     private static void Vis(bool on, params UIElement[] els) { foreach (var e in els) e.Visibility = on ? Visibility.Visible : Visibility.Collapsed; }
 
     private void ShowPropValues()
@@ -753,7 +760,7 @@ public partial class AdvancedEditor : UserControl
         VolumeValue.Text = $"{VolumeSlider.Value:0}%";
         FadeInValue.Text = $"{FadeInSlider.Value:0.0} s";
         FadeOutValue.Text = $"{FadeOutSlider.Value:0.0} s";
-        SpeedValue.Text = $"{SpeedSlider.Value:0.##}x";
+        SpeedValue.Text = $"{SpeedFromSlider(SpeedSlider.Value):0.##}x";
         SizeValue.Text = $"{SizeSlider.Value:0}%"; ScaleValue.Text = $"{ScaleSlider.Value:0}%";
         PosXValue.Text = $"{PosXSlider.Value:0}%"; PosYValue.Text = $"{PosYSlider.Value:0}%"; RotateValue.Text = $"{RotateSlider.Value:0}°";
         CropLValue.Text = $"{CropLSlider.Value:0}%"; CropTValue.Text = $"{CropTSlider.Value:0}%"; CropRValue.Text = $"{CropRSlider.Value:0}%"; CropBValue.Text = $"{CropBSlider.Value:0}%";
@@ -786,7 +793,7 @@ public partial class AdvancedEditor : UserControl
                 sender == CropRSlider ? o with { CropR = Math.Min(CropRSlider.Value / 100, 0.95 - o.CropL) } :
                 sender == CropTSlider ? o with { CropT = Math.Min(CropTSlider.Value / 100, 0.95 - o.CropB) } :
                 sender == CropBSlider ? o with { CropB = Math.Min(CropBSlider.Value / 100, 0.95 - o.CropT) } :
-                next.Find(id) is { Kind: ItemKind.Image } ? o with { GifSpeed = SpeedSlider.Value } : o with { Speed = SpeedSlider.Value });
+                next.Find(id) is { Kind: ItemKind.Image } ? o with { GifSpeed = SpeedFromSlider(SpeedSlider.Value) } : o with { Speed = SpeedFromSlider(SpeedSlider.Value) });
             // a slower item gets longer: refuse it if that would run into its neighbour
             var item = next.Find(id)!;
             int track = next.Tracks.FindIndex(t => t.Items.Any(i => i.Id == id));
