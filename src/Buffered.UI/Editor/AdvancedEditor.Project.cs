@@ -18,6 +18,7 @@ public partial class AdvancedEditor
 
     private string? _projectPath;                 // the file this edit is saved in, once it has been saved
     private string _projectName = "";
+    private Project? _autosavedProject; private string _autosavedPool = "", _autosavedKey = "";   // what the autosave file holds
     private string _savedPool = "";               // the media pool as it was last saved or opened
     private Project? _savedProject;               // the edit as it was last saved or opened: anything else is unsaved
     private string? _clipKey;                     // the clip this editor was opened from (for its autosave)
@@ -140,10 +141,14 @@ public partial class AdvancedEditor
     private void AutoSave()
     {
         if (!IsDirty || _clipKey is null) return;
+        // only when something has changed since the last autosave: an edit that is just sitting there is not written again every 20 seconds
+        string poolKey = PoolKey();
+        if (ReferenceEquals(_autosavedProject, _h.Current) && _autosavedPool == poolKey && _autosavedKey == _clipKey && File.Exists(AutoPath(_clipKey))) return;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(AutoPath(_clipKey))!);
             File.WriteAllText(AutoPath(_clipKey), Snapshot().ToJson());
+            _autosavedProject = _h.Current; _autosavedPool = poolKey; _autosavedKey = _clipKey;
         }
         catch (IOException) { }
     }
