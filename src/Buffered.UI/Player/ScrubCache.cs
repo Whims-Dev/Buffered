@@ -77,6 +77,7 @@ internal static class ScrubCache
             try
             {
                 if (File.Exists(path)) return path;
+                if (!File.Exists(clip)) return null;   // deleted or moved while this was waiting its turn: nothing to make (and nothing to hold)
                 double gap = knownGap ?? await Media.MaxKeyframeGapAsync(clip);
                 Directory.CreateDirectory(Dir);
                 if (gap <= 0.75) { File.WriteAllBytes(FinePath(key), Array.Empty<byte>()); return null; }
