@@ -95,8 +95,13 @@ public partial class AdvancedEditor
     // ---- on the preview
 
     /// <summary>Shows the effects that are on at time <paramref name="t"/>: a dip is a black or white sheet over the picture, a shake moves and zooms the whole picture.</summary>
+    private string _coverColour = "";
+    private bool _effectsShown;   // the preview currently has an effect on it (so it must be cleared once they are gone)
+
     private void ApplyEffects(Project p, double t)
     {
+        // most edits have no effects: nothing to work out (this runs for every picture while playing)
+        if (!_effectsShown && !p.Tracks.Any(tr => tr.Kind == TrackKind.Effect && tr.Items.Count > 0)) return;
         double cover = 0; string coverColour = "#000000";
         double dx = 0, dy = 0, zoom = 1;
         foreach (var fx in p.Tracks.Where(tr => tr.Kind == TrackKind.Effect && !tr.Hidden).SelectMany(tr => tr.Items))
@@ -112,8 +117,9 @@ public partial class AdvancedEditor
                 zoom += ShakeZoom * a * s;
             }
         }
-        try { EffectCover.Fill = (Brush)new BrushConverter().ConvertFromString(coverColour)!; } catch (FormatException) { EffectCover.Fill = Brushes.Black; }
+        if (cover > 0 && coverColour != _coverColour) { _coverColour = coverColour; try { EffectCover.Fill = (Brush)new BrushConverter().ConvertFromString(coverColour)!; } catch (FormatException) { EffectCover.Fill = Brushes.Black; } }
         EffectCover.Opacity = Math.Clamp(cover, 0, 1);
+        _effectsShown = cover > 0 || dx != 0 || dy != 0 || zoom != 1;
         if (dx == 0 && dy == 0 && zoom == 1) StageContent.RenderTransform = Transform.Identity;
         else StageContent.RenderTransform = new TransformGroup { Children = { new ScaleTransform(zoom, zoom), new TranslateTransform(dx, dy) } };
     }

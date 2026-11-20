@@ -21,7 +21,17 @@ public partial class MainWindow
         _meterMic2 = SliderMeter.Attach(GameMicSlider2);
         _meterApp = SliderMeter.Attach(AppGainSlider);
         _meterTimer.Tick += async (_, _) => await MeterTickAsync();
-        _meterTimer.Start();
+        IsVisibleChanged += (_, _) => UpdateMeterTimer();
+        StateChanged += (_, _) => UpdateMeterTimer();
+        UpdateMeterTimer();
+    }
+
+    /// <summary>The meters are only worked out while the window can be seen: hidden to the tray or minimized, the timer does not run at all (it would wake the program 40 times a second for nothing).</summary>
+    private void UpdateMeterTimer()
+    {
+        bool shown = IsVisible && WindowState != WindowState.Minimized;
+        if (shown && !_meterTimer.IsEnabled) _meterTimer.Start();
+        else if (!shown && _meterTimer.IsEnabled) { _meterTimer.Stop(); PushMeters(0, 0, 0, 0, 0); }
     }
 
     private async Task MeterTickAsync()

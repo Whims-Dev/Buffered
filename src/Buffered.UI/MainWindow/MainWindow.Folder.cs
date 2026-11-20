@@ -34,6 +34,7 @@ public partial class MainWindow
                 {
                     _watcher?.Dispose(); _watcher = null;
                     ApplyText.Text = "Moving clips…";
+                    await Media.ReleaseAsync(items.SelectMany(i => new[] { i, ClipNames.StemsPath(i) }));
                     string? error = await Task.Run(() => MoveLibrary(items, oldDir, newDir));
                     if (error is not null) await Dialogs.MessageAsync("Couldn't move every clip", error + "\n\nWhatever couldn't be moved is still in the old folder.");
                     else Dialogs.Toast("Clips moved", newDir);

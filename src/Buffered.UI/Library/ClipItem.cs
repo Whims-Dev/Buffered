@@ -102,8 +102,10 @@ public sealed class ClipItem : INotifyPropertyChanged
                 catch { return; } // the file is gone
             }
 
-            var thumbPath = await Media.GetThumbnailAsync(Path);
-            var secs = await Media.GetDurationSecondsAsync(Path);
+            // side by side: the clip is let go of that much sooner
+            var thumbTask = Media.GetThumbnailAsync(Path); var secsTask = Media.GetDurationSecondsAsync(Path);
+            await Task.WhenAll(thumbTask, secsTask);
+            var thumbPath = thumbTask.Result; var secs = secsTask.Result;
 
             if (thumbPath is not null && Thumb is null)
             {

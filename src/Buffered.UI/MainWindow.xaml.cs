@@ -91,7 +91,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 ShowUpdateResult();
                 FixStaleStartupEntry();
                 _ = Task.Run(() => { try { var (n, b) = InstallCleaner.Clean(AppContext.BaseDirectory, new[] { _settings.OutDir }.Concat(_settings.GameProfiles.Values.Select(g => g.Folder))); if (n > 0) Media.LogWindow($"removed {n} leftover files from older versions ({b / 1048576} MB)"); } catch { } });
-                Hitch.Measure("remove orphaned companion files", CleanOrphanStems);
+                _ = Task.Run(() => Hitch.Measure("remove orphaned companion files", CleanOrphanStems));   // looks through the whole clips folder: not on the window's thread
                 LoadClips();
                 WatchFolder();
                 Hitch.Measure("size the cards", UpdateCardWidth);

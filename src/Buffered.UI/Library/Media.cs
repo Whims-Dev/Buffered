@@ -510,13 +510,31 @@ internal static class Media
 
     private static Task<(int Code, string Output)> RunAsync(string exe, params string[] args) => RunAsync(ProcessPriorityClass.BelowNormal, exe, args);
 
+    /// <summary>The video tools that are running right now, with what they were asked to read (so one holding a clip can be stopped).</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Process, string[]> Running = new();
+
+    /// <summary>
+    /// Stops any video tool that is reading these files (a thumbnail, a length, a smooth-scrubbing copy being made), so the files can be deleted or moved at once
+    /// instead of "in use". What was being made is simply not made; it is made again when it is next needed.
+    /// </summary>
+    public static async Task ReleaseAsync(IEnumerable<string> files)
+    {
+        var wanted = files.Where(f => !string.IsNullOrEmpty(f)).Select(f => f.Replace('/', (char)92)).ToList();
+        if (wanted.Count == 0) return;
+        var holders = Running.Where(kv => kv.Value.Any(a => wanted.Any(w => string.Equals(a.Replace('/', (char)92), w, StringComparison.OrdinalIgnoreCase)))).Select(kv => kv.Key).ToList();
+        foreach (var p in holders) { try { p.Kill(entireProcessTree: true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { } }
+        foreach (var p in holders) { try { await p.WaitForExitAsync(new CancellationTokenSource(2000).Token); } catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException) { } }
+    }
+
     private static async Task<(int Code, string Output)> RunAsync(ProcessPriorityClass priority, string exe, params string[] args)
     {
+        Process? p = null;
         try
         {
             var psi = new ProcessStartInfo(exe) { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (var a in args) psi.ArgumentList.Add(a);
-            using var p = Process.Start(psi)!;
+            p = Process.Start(psi)!;
+            Running[p] = args;
             ProcessPriority.TrySet(p, priority); // thumbnails and lengths must never slow a game down
             var stdout = p.StandardOutput.ReadToEndAsync();
             _ = p.StandardError.ReadToEndAsync();
@@ -524,5 +542,6 @@ internal static class Media
             return (p.ExitCode, await stdout);
         }
         catch { return (-1, ""); }
+        finally { if (p is not null) { Running.TryRemove(p, out _); p.Dispose(); } }
     }
 }

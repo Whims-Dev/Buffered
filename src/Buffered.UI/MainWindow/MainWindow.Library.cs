@@ -641,6 +641,8 @@ public partial class MainWindow
         }
 
         string? error = null;
+        // thumbnail, length and smooth-copy jobs on these clips are stopped first, so a clip that was only just saved is not "in use"
+        await Media.ReleaseAsync(toDelete.SelectMany(c => new[] { c.Path, ClipNames.StemsPath(c.Path) }));
         foreach (var c in toDelete)
         {
             try

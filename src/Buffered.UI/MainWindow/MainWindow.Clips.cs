@@ -66,7 +66,8 @@ public partial class MainWindow
         Hitch.Measure("rebuild the folder list", RebuildRail);
         Hitch.Measure("show the clips", ApplyFilter);
         // The newest long clips are the ones most likely to be opened next: get their smooth-scrubbing copies ready quietly (a clip over about 30 MB is a minute or more).
-        ScrubCache.PrepareInBackground(_allClips.Where(c => c.Size >= 30L * 1024 * 1024).OrderByDescending(c => c.When).Take(3).Select(c => c.Path).ToList());
+        // Not one that has only just been saved: it is often deleted straight away, and a copy being made would hold it (and write a lot to the drive for nothing).
+        ScrubCache.PrepareInBackground(_allClips.Where(c => c.Size >= 30L * 1024 * 1024 && DateTime.Now - c.When > TimeSpan.FromMinutes(10)).OrderByDescending(c => c.When).Take(3).Select(c => c.Path).ToList());
         SelectionChanged();
     }
 
