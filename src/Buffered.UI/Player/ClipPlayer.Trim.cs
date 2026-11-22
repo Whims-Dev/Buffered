@@ -200,8 +200,10 @@ public partial class ClipPlayer
             return;
         }
 
-        // The player has the file open; let go of it before it is moved.
+        // The player has the file open; let go of it before it is moved. Any video tool still working on it (the smooth-scrubbing copy, the thumbnails) is stopped too,
+        // or the original would be "in use" and could not go to the Recycle Bin.
         Release();
+        await Media.ReleaseAsync(new[] { original, ClipNames.StemsPath(original) });
         try
         {
             FileSystem.DeleteFile(original, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);

@@ -459,6 +459,8 @@ public partial class MainWindow
         if (name is null) return;
         name = ClipLibrary.CleanFolderName(name);
         if (name.Length == 0 || name.Equals(folder, StringComparison.Ordinal)) return;
+        // the folder is renamed under its clips: any video tool working on one of them is stopped first, or the rename is refused as "in use"
+        await Media.ReleaseAsync(_allClips.Where(c => c.Folder.Equals(folder, StringComparison.OrdinalIgnoreCase)).SelectMany(c => new[] { c.Path, ClipNames.StemsPath(c.Path) }));
         try
         {
             var from = ClipLibrary.FolderPath(folder);
@@ -480,6 +482,7 @@ public partial class MainWindow
             inside.Count == 0 ? "The folder is empty." : $"Its {inside.Count} clip{(inside.Count == 1 ? "" : "s")} won't be deleted. They move back to All clips.",
             "Delete folder", danger: true);
         if (!yes) return;
+        await Media.ReleaseAsync(inside.SelectMany(c => new[] { c.Path, ClipNames.StemsPath(c.Path) }));
         try
         {
             foreach (var c in inside) ClipLibrary.MoveClip(c.Path, "");
@@ -496,6 +499,7 @@ public partial class MainWindow
     private async Task MoveClipsAsync(List<ClipItem> items, string folder)
     {
         string? error = null;
+        await Media.ReleaseAsync(items.SelectMany(c => new[] { c.Path, ClipNames.StemsPath(c.Path) }));   // video tools working on them are stopped first
         foreach (var c in items)
         {
             try { ClipLibrary.MoveClip(c.Path, folder); }
