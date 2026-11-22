@@ -26,8 +26,12 @@ public partial class MainWindow
             {
                 string name = Path.GetFileName(s);                               // ".Label_2026-...stems.mka"
                 string clip = Path.Combine(Path.GetDirectoryName(s)!, name[1..^".stems.mka".Length] + ".mp4");
-                if (!File.Exists(clip)) { try { File.Delete(s); } catch { } }
+                if (!File.Exists(clip)) { try { File.SetAttributes(s, FileAttributes.Normal); File.Delete(s); } catch { } }
             }
+            // half-finished trims from an earlier run (hidden, and over an hour old, so none can still be in progress)
+            foreach (var pattern in new[] { ".*.trim.mp4", ".*.partial.mp4" })
+                foreach (var f in Directory.EnumerateFiles(_settings.OutDir, pattern, System.IO.SearchOption.AllDirectories))
+                    try { if (DateTime.Now - File.GetLastWriteTime(f) > TimeSpan.FromHours(1)) { File.SetAttributes(f, FileAttributes.Normal); File.Delete(f); } } catch { }
         }
         catch { }
     }

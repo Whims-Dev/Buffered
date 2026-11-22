@@ -32,6 +32,10 @@ internal static class Trimmer
         // Written under a hidden temporary name and renamed when complete, so the clip list never shows a half-written file.
         string partial = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(output))!, "." + Path.GetFileNameWithoutExtension(output) + ".partial.mp4");
 
+        // A leftover from an earlier attempt that did not finish can still be there, and it is hidden: Windows refuses to write over a hidden file ("permission denied"),
+        // so anything that is going to be written is cleared away first.
+        ForceDelete(partial); if (stemsOut is not null) ForceDelete(stemsOut);
+
         bool fastCut = fast;
         List<string> Build(string[] video)
         {
@@ -104,7 +108,7 @@ internal static class Trimmer
 
         if (!result.Ok)
         {
-            TryDelete(partial); TryDelete(output); if (stemsOut is not null) TryDelete(stemsOut);
+            ForceDelete(partial); ForceDelete(output); if (stemsOut is not null) ForceDelete(stemsOut);
             return result;
         }
         if (stemsOut is not null) { try { File.SetAttributes(stemsOut, FileAttributes.Hidden); } catch { } }
@@ -114,6 +118,12 @@ internal static class Trimmer
     }
 
     private static void TryDelete(string path) { try { if (File.Exists(path)) File.Delete(path); } catch { } }
+
+    /// <summary>Deletes a file even if it is hidden or read-only.</summary>
+    internal static void ForceDelete(string path)
+    {
+        try { if (File.Exists(path)) { File.SetAttributes(path, FileAttributes.Normal); File.Delete(path); } } catch { }
+    }
 
     private static async Task<(bool Ok, string Error)> Ffmpeg(IEnumerable<string> args)
     {

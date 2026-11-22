@@ -221,6 +221,7 @@ public partial class ClipPlayer
         catch (Exception ex)
         {
             SetBusy(false);
+            Trimmer.ForceDelete(temp); Trimmer.ForceDelete(ClipNames.StemsPath(temp));   // the edited copy is not left lying about: it is made again next time
             Open(_clip);
             if (Dialogs is not null) await Dialogs.MessageAsync("Couldn't replace the original", ex.Message);
             return;
