@@ -219,12 +219,14 @@ public partial class ClipPlayer
         {
             SetBusy(false);
             Trimmer.ForceDelete(temp); Trimmer.ForceDelete(ClipNames.StemsPath(temp));   // the edited copy is not left lying about: it is made again next time
+            Media.Unblock(new[] { original, ClipNames.StemsPath(original) });
             Open(_clip);
             if (Dialogs is not null) await Dialogs.MessageAsync("Couldn't replace the original", ex.Message);
             return;
         }
 
         SetBusy(false);
+        Media.Unblock(new[] { original, ClipNames.StemsPath(original) });
         FileReplaced?.Invoke(original);
         Open(new ClipItem(original));
         Dialogs?.Toast("Original replaced", "The original is in the Recycle Bin");

@@ -472,6 +472,7 @@ public partial class MainWindow
             if (_view == "dir:" + folder) _view = "dir:" + name;
         }
         catch (Exception ex) { await Dialogs.MessageAsync("Couldn't rename the folder", ex.Message); }
+        Media.Unblock(_allClips.Where(c => c.Folder.Equals(folder, StringComparison.OrdinalIgnoreCase)).SelectMany(c => new[] { c.Path, ClipNames.StemsPath(c.Path) }));
         LoadClips();
     }
 
@@ -490,6 +491,7 @@ public partial class MainWindow
             if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) { Directory.Delete(dir); ClipLibrary.FolderColorMoved(folder, null); }
         }
         catch (Exception ex) { await Dialogs.MessageAsync("Couldn't delete the folder", ex.Message); }
+        Media.Unblock(inside.SelectMany(c => new[] { c.Path, ClipNames.StemsPath(c.Path) }));
         if (_view == "dir:" + folder) _view = "all";
         LoadClips();
     }
@@ -505,6 +507,7 @@ public partial class MainWindow
             try { ClipLibrary.MoveClip(c.Path, folder); }
             catch (Exception ex) { error = ex.Message; }
         }
+        Media.Unblock(items.SelectMany(c => new[] { c.Path, ClipNames.StemsPath(c.Path) }));
         SetSelection(Array.Empty<ClipItem>());
         LoadClips();
         if (error is not null) await Dialogs.MessageAsync("Couldn't move every clip", error);
@@ -658,6 +661,7 @@ public partial class MainWindow
             }
             catch (Exception ex) { error = ex.Message; }
         }
+        Media.Unblock(toDelete.SelectMany(c => new[] { c.Path, ClipNames.StemsPath(c.Path) }));
         SetSelection(Array.Empty<ClipItem>());
         LoadClips();
         if (error is not null) await Dialogs.MessageAsync("Couldn't delete every clip", error);

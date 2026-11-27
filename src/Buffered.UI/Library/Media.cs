@@ -520,6 +520,39 @@ internal static class Media
     {
         var wanted = files.Where(f => !string.IsNullOrEmpty(f)).Select(f => f.Replace('/', (char)92)).ToList();
         if (wanted.Count == 0) return;
+        // for the next few seconds no new job may start on these files (resting the mouse on a clip, or a job that was waiting its turn, would otherwise
+        // open the file again between here and the delete)
+        var until = DateTime.UtcNow.AddSeconds(15);
+        foreach (var w in wanted) Blocked[w] = until;
+        await StopHoldersAsync(wanted);
+        // and wait (a little) until the files really are free
+        for (int i = 0; i < 20 && wanted.Any(IsHeld); i++) { await Task.Delay(150); await StopHoldersAsync(wanted); }
+    }
+
+    /// <summary>The delete or move is done: video tools may work on these files again (the edited clip that took the original's place, for one).</summary>
+    public static void Unblock(IEnumerable<string> files) { foreach (var f in files) if (!string.IsNullOrEmpty(f)) Blocked.TryRemove(f.Replace('/', (char)92), out _); }
+
+    /// <summary>Files that are about to be deleted or moved: no video tool is started on them until the time given.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> Blocked = new(StringComparer.OrdinalIgnoreCase);
+
+    private static bool IsBlocked(string[] args)
+    {
+        if (Blocked.IsEmpty) return false;
+        var now = DateTime.UtcNow;
+        foreach (var kv in Blocked) if (kv.Value < now) Blocked.TryRemove(kv.Key, out _);
+        return args.Any(a => Blocked.ContainsKey(a.Replace('/', (char)92)));
+    }
+
+    /// <summary>True if something has the file open in a way that stops it being deleted.</summary>
+    private static bool IsHeld(string path)
+    {
+        try { if (!File.Exists(path)) return false; using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None); return false; }
+        catch (IOException) { return true; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    private static async Task StopHoldersAsync(List<string> wanted)
+    {
         var holders = Running.Where(kv => kv.Value.Any(a => wanted.Any(w => string.Equals(a.Replace('/', (char)92), w, StringComparison.OrdinalIgnoreCase)))).Select(kv => kv.Key).ToList();
         foreach (var p in holders) { try { p.Kill(entireProcessTree: true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { } }
         foreach (var p in holders) { try { await p.WaitForExitAsync(new CancellationTokenSource(2000).Token); } catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException) { } }
@@ -528,6 +561,7 @@ internal static class Media
     private static async Task<(int Code, string Output)> RunAsync(ProcessPriorityClass priority, string exe, params string[] args)
     {
         Process? p = null;
+        if (IsBlocked(args)) return (-1, "");   // the file is being deleted or moved
         try
         {
             var psi = new ProcessStartInfo(exe) { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
