@@ -105,6 +105,7 @@ public partial class AdvancedEditor
 
     private void EffectAmount_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
+        if (EffectAmountValue is null) return;
         EffectAmountValue.Text = $"{EffectAmountSlider.Value:0}%";
         if (_uiBusy) return;
         ApplyToSelection(o => o with { Amount = EffectAmountSlider.Value / 100 }, "effect strength");
@@ -112,6 +113,7 @@ public partial class AdvancedEditor
 
     private void EffectShape_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
+        if (PeakValue is null || HoldValue is null || PeakSlider is null || HoldSlider is null) return;
         PeakValue.Text = $"{PeakSlider.Value:0}% in"; HoldValue.Text = $"{HoldSlider.Value:0}%";
         if (_uiBusy) return;
         ApplyToSelection(o => o with { Peak = PeakSlider.Value / 100, Hold = HoldSlider.Value / 100, Effect = Effects.Canon(o.Effect) }, "transition shape");
@@ -148,6 +150,7 @@ public partial class AdvancedEditor
 
     private void TextAnimLength_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
+        if (AnimInValue is null || AnimOutValue is null || AnimInSlider is null || AnimOutSlider is null) return;   // still being built (a slider sets itself to its minimum then)
         AnimInValue.Text = $"{AnimInSlider.Value:0.0} s"; AnimOutValue.Text = $"{AnimOutSlider.Value:0.0} s";
         if (_uiBusy) return;
         ApplyToSelection(o => sender == AnimInSlider ? o with { AnimInDur = AnimInSlider.Value } : o with { AnimOutDur = AnimOutSlider.Value }, "animation length");
