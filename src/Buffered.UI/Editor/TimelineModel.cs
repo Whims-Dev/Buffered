@@ -56,7 +56,7 @@ public sealed record ItemProps(double Opacity = 1, double Volume = 1, double Fad
         KeyProp.Speed => Math.Clamp(v, 0.1, 8), KeyProp.TextSize => Math.Clamp(v, 0.02, 0.5), KeyProp.Rotation => Math.Clamp(v, -360, 360), _ => Math.Clamp(v, 0.05, 6),
     };
 
-    private ItemProps WithFrames(KeyProp p, ImmutableList<Keyframe> frames)
+    public ItemProps WithFrames(KeyProp p, ImmutableList<Keyframe> frames)
     {
         var others = (Keys ?? ImmutableList<KeyTrack>.Empty).Where(k => k.Prop != p);
         var all = frames.Count == 0 ? others : others.Append(new KeyTrack(p, frames));

@@ -355,4 +355,22 @@ Project Base() => Project.Empty((TrackKind.Video, "V1"), (TrackKind.Video, "V2")
   var pj = Base().AddTrack(TrackKind.Text, "T").Add(0, txt)!;
   Check(pj.Rendered().Find(txt.Id)!.Props.HasKeys(KeyProp.Opacity) && !pj.Find(txt.Id)!.Props.HasKeys(KeyProp.Opacity), "the animation is played as keyframes, without changing the text's own settings"); }
 
+// Ducking: music is turned down while other sound is loud
+{ float[] Signal(params (double From, double To, float Level)[] parts) { var b = new float[1000]; for (int i = 0; i < b.Length; i++) { b[i] = 0.02f; foreach (var (f, t, l) in parts) if (i * 0.01 >= f && i * 0.01 < t) b[i] = l; } return b; }
+  var music = new TimelineItem(Guid.NewGuid(), ItemKind.Audio, "m.mp3", 0, 10, 0, new ItemProps());
+  var game = new Ducking.Other(0, 10, 0, 1, Signal((2, 4, 0.9f)), 0.01);
+  var keys = Ducking.Keys(music, new[] { game }, 5, -15, 0.5);
+  var mp = new ItemProps().WithFrames(KeyProp.Volume, keys.ToImmutableList());
+  double low = Math.Pow(10, -15 / 20.0);
+  Check(Near(mp.ValueAt(KeyProp.Volume, 1), 1) && Math.Abs(mp.ValueAt(KeyProp.Volume, 3) - low) < 0.01 && Near(mp.ValueAt(KeyProp.Volume, 6), 1), "the music goes down by the amount while the other sound is loud, and back up after");
+  Check(mp.ValueAt(KeyProp.Volume, 1.75) < 1 && mp.ValueAt(KeyProp.Volume, 1.75) > low, "it fades down over the fade length, not at once");
+  var bursts = new Ducking.Other(0, 10, 0, 1, Signal((2, 3, 0.9f), (3.5, 4.5, 0.9f)), 0.01);
+  var bp = new ItemProps().WithFrames(KeyProp.Volume, Ducking.Keys(music, new[] { bursts }, 5, -15, 0.5).ToImmutableList());
+  Check(Math.Abs(bp.ValueAt(KeyProp.Volume, 3.25) - low) < 0.01, "a short gap between loud parts stays down (no pumping)");
+  var quiet = new Ducking.Other(0, 10, 0, 1, Signal((2, 4, 0.1f)), 0.01);
+  Check(Ducking.Keys(music, new[] { quiet }, 1, -15, 0.5).Count == 0 && Ducking.Keys(music, new[] { quiet }, 10, -15, 0.5).Count > 0, "sensitivity decides how loud the other sound must be");
+  var later = new Ducking.Other(5, 5, 0, 1, Signal((0, 1, 0.9f)), 0.01);   // a sound placed at 5 s whose loud part is its first second
+  var lp = new ItemProps().WithFrames(KeyProp.Volume, Ducking.Keys(music, new[] { later }, 5, -15, 0.3).ToImmutableList());
+  Check(Math.Abs(lp.ValueAt(KeyProp.Volume, 5.5) - low) < 0.01 && Near(lp.ValueAt(KeyProp.Volume, 3), 1), "where the other sound is on the timeline is taken into account"); }
+
 Console.WriteLine(fails == 0 ? "all passed" : $"{fails} FAILED"); return fails;

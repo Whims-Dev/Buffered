@@ -22,7 +22,7 @@ public partial class AdvancedEditor
         Vis(!effect, FadeInRow, FadeInSlider, FadeOutRow, FadeOutSlider);
         bool picture = it.Kind is ItemKind.Video or ItemKind.Image or ItemKind.Text, overlay = it.Kind is ItemKind.Text or ItemKind.Image, timed = it.Kind is ItemKind.Video or ItemKind.Audio;
         Vis(picture, OpacityRow, OpacitySlider);
-        Vis(it.Kind == ItemKind.Audio, VolumeRow, VolumeSlider, BeatButton);
+        Vis(it.Kind == ItemKind.Audio, VolumeRow, VolumeSlider, SoundTools);
         bool gif = it.Kind == ItemKind.Image && GifAnimation.IsGif(it.Source);
         Vis(timed || gif, SpeedRow, SpeedSlider);
         Vis(timed, RampButton);
