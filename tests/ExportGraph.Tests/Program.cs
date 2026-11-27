@@ -132,6 +132,15 @@ if (haveFfmpeg && File.Exists(clip))
     string fastOut = Path.Combine(dir, "fast.mp4");
     int rf = RunFx(Project.Empty((TrackKind.Video, "V")).Add(0, fastItem)!, fastOut);
     Check(rf == 0 && File.Exists(fastOut) && new FileInfo(fastOut).Length > 1000 && Math.Abs(Project.Empty((TrackKind.Video, "V")).Add(0, fastItem)!.Duration - 0.25) < 1e-6, "an item played 16 times faster exports, and lasts a sixteenth of the time");
+    // eased keyframes: the expression ffmpeg gets is accepted, and the picture follows the curve (an ease-in fade is still dark a quarter of the way in)
+    var easedProps = new ItemProps().WithKey(KeyProp.Opacity, 0, 0).WithKey(KeyProp.Opacity, 2, 1).SetEaseAt(KeyProp.Opacity, 0, Ease.EaseIn);
+    var easedItem = cv0 with { Id = Guid.NewGuid(), Props = easedProps };
+    string easedOut = Path.Combine(dir, "eased.mp4"), linearOut = Path.Combine(dir, "linear.mp4");
+    int re1 = RunFx(Project.Empty((TrackKind.Video, "V")).Add(0, easedItem)!, easedOut);
+    int re2 = RunFx(Project.Empty((TrackKind.Video, "V")).Add(0, easedItem with { Id = Guid.NewGuid(), Props = new ItemProps().WithKey(KeyProp.Opacity, 0, 0).WithKey(KeyProp.Opacity, 2, 1) })!, linearOut);
+    double eq = Mean(Frame(easedOut, 0.5)), lq = Mean(Frame(linearOut, 0.5)), full = Mean(Frame(plainOut, 0.5));
+    Console.WriteLine($"      at a quarter of the fade: eased={eq:0}  linear={lq:0}  full={full:0}");
+    Check(re1 == 0 && re2 == 0 && eq < lq - 5 && lq < full, "an eased keyframe is followed in the export");
     Check(ExportGraph.ExtraFiltersFor(baseP.Add(0, Fx(Effects.Shake, 1.0, 0.6))!).Contains("split"), "a shake says it needs the split filter");
 }
 

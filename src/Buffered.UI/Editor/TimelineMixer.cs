@@ -181,7 +181,7 @@ internal sealed class TimelineMixer : IWaveProvider, IDisposable
             double at = t - lane.Start;
             if (at <= keys[0].Time) volume = keys[0].Value;
             else if (at >= keys[^1].Time) volume = keys[^1].Value;
-            else { int i = 1; while (keys[i].Time < at) i++; double span = keys[i].Time - keys[i - 1].Time; volume = span <= 1e-9 ? keys[i].Value : keys[i - 1].Value + (keys[i].Value - keys[i - 1].Value) * (at - keys[i - 1].Time) / span; }
+            else { int i = 1; while (keys[i].Time < at) i++; double span = keys[i].Time - keys[i - 1].Time; volume = span <= 1e-9 ? keys[i].Value : keys[i - 1].Value + (keys[i].Value - keys[i - 1].Value) * Keyframe.Shape(keys[i - 1].Ease, (at - keys[i - 1].Time) / span); }
         }
         return (float)(volume * env);
     }

@@ -46,7 +46,7 @@ public sealed record ItemProps(double Opacity = 1, double Volume = 1, double Fad
         if (t >= f[^1].Time) return f[^1].Value;
         int i = 1; while (f[i].Time < t) i++;
         double span = f[i].Time - f[i - 1].Time;
-        return span <= 1e-9 ? f[i].Value : f[i - 1].Value + (f[i].Value - f[i - 1].Value) * (t - f[i - 1].Time) / span;
+        return span <= 1e-9 ? f[i].Value : f[i - 1].Value + (f[i].Value - f[i - 1].Value) * Keyframe.Shape(f[i - 1].Ease, (t - f[i - 1].Time) / span);
     }
 
     public static double Limit(KeyProp p, double v) => p switch
@@ -69,7 +69,7 @@ public sealed record ItemProps(double Opacity = 1, double Volume = 1, double Fad
         if (p == KeyProp.Speed) return this;
         var f = FramesOf(p);
         int near = f.FindIndex(k => Math.Abs(k.Time - time) < 0.03);
-        var key = new Keyframe(near >= 0 ? f[near].Time : time, Limit(p, value));
+        var key = new Keyframe(near >= 0 ? f[near].Time : time, Limit(p, value), near >= 0 ? f[near].Ease : Ease.Linear);   // changing a keyframe's value keeps its easing
         return WithFrames(p, (near >= 0 ? f.SetItem(near, key) : f.Add(key)).Sort((a, b) => a.Time.CompareTo(b.Time)));
     }
 
@@ -80,6 +80,14 @@ public sealed record ItemProps(double Opacity = 1, double Volume = 1, double Fad
         foreach (var k in FramesOf(p).Where(k => k.Time > from - 1e-6 && k.Time < to + 1e-6).ToList()) r = r.WithoutKey(p, k.Time);
         foreach (var (t, v) in frames) r = r.WithKey(p, t, v);
         return r;
+    }
+
+    /// <summary>The same, with the keyframe of a property at a time (if there is one) set to move on with <paramref name="ease"/>.</summary>
+    public ItemProps SetEaseAt(KeyProp p, double time, Ease ease)
+    {
+        var f = FramesOf(p);
+        int near = f.FindIndex(k => Math.Abs(k.Time - time) < 0.03);
+        return near < 0 ? this : WithFrames(p, f.SetItem(near, f[near] with { Ease = ease }));
     }
 
     public ItemProps WithoutKey(KeyProp p, double time)
@@ -105,7 +113,7 @@ public sealed record ItemProps(double Opacity = 1, double Volume = 1, double Fad
         foreach (var k in Keys)
         {
             var kept = k.Frames.Where(f => f.Time > from + 0.001 && f.Time < from + length - 0.001).Select(f => f with { Time = f.Time - from }).ToList();
-            kept.Insert(0, new Keyframe(0, ValueAt(k.Prop, from)));                         // the animation's value at the new start, so the part looks the same as it did
+            kept.Insert(0, new Keyframe(0, ValueAt(k.Prop, from), k.Frames.LastOrDefault(f => f.Time <= from + 0.001)?.Ease ?? Ease.Linear));                         // the animation's value at the new start, so the part looks the same as it did
             kept.Add(new Keyframe(length, ValueAt(k.Prop, from + length)));                  // and at the new end
             result = result.WithFrames(k.Prop, kept.ToImmutableList());
         }
@@ -128,8 +136,41 @@ public enum KeyProp
     Rotation,
 }
 
-/// <summary>A value a property has at a moment, counted in seconds from the start of the item.</summary>
-public sealed record Keyframe(double Time, double Value);
+/// <summary>How a value travels from one keyframe to the next (set on the first of the two, as in other editors: right-click a keyframe).</summary>
+public enum Ease { Linear, EaseIn, EaseOut, EaseInOut, Hold }
+
+/// <summary>A value a property has at a moment, counted in seconds from the start of the item, and how it moves on to the next keyframe.</summary>
+public sealed record Keyframe(double Time, double Value, Ease Ease = Ease.Linear)
+{
+    /// <summary>How far along (0 to 1) the value is at a share <paramref name="u"/> (0 to 1) of the way to the next keyframe.</summary>
+    public static double Shape(Ease e, double u)
+    {
+        u = Math.Clamp(u, 0, 1);
+        return e switch
+        {
+            Ease.EaseIn => u * u,                       // starts slowly, ends quickly
+            Ease.EaseOut => 1 - (1 - u) * (1 - u),      // starts quickly, ends slowly
+            Ease.EaseInOut => u * u * (3 - 2 * u),      // slow at both ends
+            Ease.Hold => u >= 1 ? 1 : 0,                // stays put, then jumps at the next keyframe
+            _ => u,
+        };
+    }
+
+    /// <summary>The same shape as an ffmpeg expression of <paramref name="u"/> (an expression for the share of the way).</summary>
+    public static string ShapeExpr(Ease e, string u) => e switch
+    {
+        Ease.EaseIn => $"({u})*({u})",
+        Ease.EaseOut => $"(1-(1-({u}))*(1-({u})))",
+        Ease.EaseInOut => $"({u})*({u})*(3-2*({u}))",
+        Ease.Hold => "0",
+        _ => $"({u})",
+    };
+
+    public static readonly (Ease Ease, string Name)[] Names =
+    {
+        (Ease.Linear, "Linear (steady)"), (Ease.EaseIn, "Ease in (start slowly)"), (Ease.EaseOut, "Ease out (end slowly)"), (Ease.EaseInOut, "Ease in and out (smooth)"), (Ease.Hold, "Hold (jump at the next keyframe)"),
+    };
+}
 
 public sealed record KeyTrack(KeyProp Prop, ImmutableList<Keyframe> Frames);
 
@@ -620,7 +661,9 @@ public sealed record Project(ImmutableList<Track> Tracks, ImmutableList<double>?
         double at = Math.Clamp(timelineTime - item.Start, 0, item.Length), end = Math.Min(item.Length, at + length);
         if (end - at < 0.12) return this;
         double v = item.Props.ValueAt(KeyProp.Scale, at), back = item.Props.ValueAt(KeyProp.Scale, end);
-        return SetProps(id, o => o.WithKeyBurst(KeyProp.Scale, at, end, new[] { (at, v), (at + 0.1, v * amount), (end, back) }));
+        // a quick push that eases out, then eases back in and out: the punch feels snappy, not mechanical
+        return SetProps(id, o => o.WithKeyBurst(KeyProp.Scale, at, end, new[] { (at, v), (at + 0.1, v * amount), (end, back) })
+                                  .SetEaseAt(KeyProp.Scale, at, Ease.EaseOut).SetEaseAt(KeyProp.Scale, at + 0.1, Ease.EaseInOut));
     }
 
     public Project RemoveKey(Guid id, KeyProp prop, double timelineTime)
@@ -630,6 +673,27 @@ public sealed record Project(ImmutableList<Track> Tracks, ImmutableList<double>?
     }
 
     public Project ClearKeys(Guid id, KeyProp prop) => SetProps(id, o => o.ClearKeys(prop));
+
+    /// <summary>Sets how the keyframes at a timeline time move on to the next ones (all animated properties of the item, or just <paramref name="only"/>).</summary>
+    public Project SetEase(Guid id, double timelineTime, Ease ease, KeyProp? only = null)
+    {
+        var item = Find(id);
+        if (item?.Props.Keys is null) return this;
+        double t = timelineTime - item.Start;
+        return SetProps(id, o => o with
+        {
+            Keys = o.Keys!.Select(k => only is { } op && k.Prop != op ? k : k with { Frames = k.Frames.Select(f => Math.Abs(f.Time - t) < 0.03 ? f with { Ease = ease } : f).ToImmutableList() }).ToImmutableList(),
+        });
+    }
+
+    /// <summary>The easing of the keyframes at a timeline time (the first one found), or null if there is no keyframe there.</summary>
+    public Ease? EaseAt(Guid id, double timelineTime)
+    {
+        var item = Find(id);
+        if (item?.Props.Keys is null) return null;
+        double t = timelineTime - item.Start;
+        return item.Props.Keys.SelectMany(k => k.Frames).FirstOrDefault(f => Math.Abs(f.Time - t) < 0.03)?.Ease;
+    }
 
     /// <summary>Links items together (a picture and its sound), so they are selected, moved, cut and deleted as one.</summary>
     public Project Link(IEnumerable<Guid> ids)

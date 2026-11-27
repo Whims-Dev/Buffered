@@ -310,4 +310,17 @@ Project Base() => Project.Empty((TrackKind.Video, "V1"), (TrackKind.Video, "V2")
   Buffered.UI.ListSync.SyncTo(shown, new[] { c, a, d }); Check(shown.SequenceEqual(new[] { c, a, d }), "a new order is reached by moves");
   Buffered.UI.ListSync.SyncTo(shown, Array.Empty<string>()); Check(shown.Count == 0, "and it can be emptied"); }
 
+// Keyframe easing
+{ ItemProps Two(Ease e) => new ItemProps().WithKey(KeyProp.Opacity, 0, 0).WithKey(KeyProp.Opacity, 2, 1).SetEaseAt(KeyProp.Opacity, 0, e);
+  Check(Near(Two(Ease.Linear).ValueAt(KeyProp.Opacity, 1), 0.5), "linear: halfway in time is halfway in value");
+  Check(Near(Two(Ease.EaseIn).ValueAt(KeyProp.Opacity, 1), 0.25) && Near(Two(Ease.EaseOut).ValueAt(KeyProp.Opacity, 1), 0.75), "ease in starts slowly, ease out ends slowly");
+  Check(Near(Two(Ease.EaseInOut).ValueAt(KeyProp.Opacity, 1), 0.5) && Two(Ease.EaseInOut).ValueAt(KeyProp.Opacity, 0.4) < 0.2 * 0.9, "ease in and out is slow at both ends");
+  Check(Near(Two(Ease.Hold).ValueAt(KeyProp.Opacity, 1.99), 0) && Near(Two(Ease.Hold).ValueAt(KeyProp.Opacity, 2), 1), "hold stays put, then jumps at the next keyframe");
+  var ch = Two(Ease.EaseOut).WithKey(KeyProp.Opacity, 0, 0.1); Check(ch.FramesOf(KeyProp.Opacity)[0].Ease == Ease.EaseOut, "changing a keyframe's value keeps its easing");
+  var v = new TimelineItem(Guid.NewGuid(), ItemKind.Video, "a.mp4", 0, 10, 0, Two(Ease.EaseIn)); var pj = Base().Add(0, v)!;
+  var eased = pj.SetEase(v.Id, 2, Ease.Hold); Check(eased.Find(v.Id)!.Props.FramesOf(KeyProp.Opacity)[1].Ease == Ease.Hold && pj.EaseAt(v.Id, 0) == Ease.EaseIn, "the easing of a keyframe can be set and read on the timeline");
+  var back = ProjectFile.FromJson(new ProjectFile(1, "e", 1.7, pj, new Dictionary<string, double>()).ToJson()); Check(back!.Project.Find(v.Id)!.Props.FramesOf(KeyProp.Opacity)[0].Ease == Ease.EaseIn, "easing is saved with the edit");
+  var old = ProjectFile.FromJson("{\"Version\":1,\"Name\":\"o\",\"Aspect\":1.7,\"Project\":{\"Tracks\":[{\"Id\":\"" + Guid.NewGuid() + "\",\"Kind\":\"Video\",\"Name\":\"V\",\"Items\":[{\"Id\":\"" + Guid.NewGuid() + "\",\"Kind\":\"Video\",\"Source\":\"a.mp4\",\"SourceIn\":0,\"SourceOut\":5,\"Start\":0,\"Props\":{\"Keys\":[{\"Prop\":\"Opacity\",\"Frames\":[{\"Time\":0,\"Value\":0},{\"Time\":2,\"Value\":1}]}]}}]}],\"Markers\":null},\"SourceLengths\":{}}");
+  Check(old is not null && old.Project.Items.First().Props.FramesOf(KeyProp.Opacity)[0].Ease == Ease.Linear, "keyframes saved before easing existed are linear"); }
+
 Console.WriteLine(fails == 0 ? "all passed" : $"{fails} FAILED"); return fails;

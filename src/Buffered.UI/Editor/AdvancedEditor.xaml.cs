@@ -81,6 +81,7 @@ public partial class AdvancedEditor : UserControl
             menu.IsOpen = true;
         };
         Tl.ItemMenuRequested += id => ShowItemMenu();
+        Tl.KeyframeMenuRequested += ShowKeyframeMenu;
         Tl.ViewChanged += UpdateScroll;
         Tl.SizeChanged += (_, _) => UpdateScroll();
         SizeChanged += (_, _) => UpdateScroll();

@@ -74,6 +74,7 @@ public sealed class TimelineView : FrameworkElement
     public event Action<int, LaneFlag>? LaneFlagToggled;   // the lock or the eye / speaker in a lane's header was clicked
     public event Action<int>? LaneMenuRequested;            // right click on the lane names: the lane under the mouse, or -1 for empty space below the lanes
     public event Action<Guid>? ItemMenuRequested;           // right click on an item
+    public event Action<Guid, double>? KeyframeMenuRequested;   // right click on a keyframe diamond: the item and the keyframe's timeline time
 
     /// <summary>A block shown where something is still being brought in (a large clip takes a moment), so the drop is seen at once.</summary>
     public sealed record PendingBlock(Guid Id, int Lane, double Time, double Length, string Label);
@@ -216,10 +217,14 @@ public sealed class TimelineView : FrameworkElement
                 {
                     bool chosen = _sel.Contains(it.Id);
                     var diamond = new SolidColorBrush(chosen ? Color.FromRgb(0xE6, 0xD3, 0x70) : Color.FromArgb(150, 230, 211, 112));
-                    foreach (double kt in it.Props.Keys.SelectMany(k => k.Frames).Select(f => Math.Round(f.Time, 3)).Distinct())
+                    foreach (var kf in it.Props.Keys.SelectMany(k => k.Frames).GroupBy(f => Math.Round(f.Time, 3)).Select(g => g.First()))
                     {
+                        double kt = kf.Time;
                         double kx = X(it.Start + kt), ky = top + lh - 6 * F, d = (chosen ? 4.5 : 3.5) * F;
                         if (kx < Math.Max(x0, HeaderWidth) - 1 || kx > Math.Min(x1, w) + 1) continue;
+                        // the shape says how it moves on, as in other editors: a diamond is steady, a circle eases, a square holds
+                        if (kf.Ease is Ease.EaseIn or Ease.EaseOut or Ease.EaseInOut) { dc.DrawEllipse(diamond, new Pen(new SolidColorBrush(Color.FromArgb(200, 0, 0, 0)), 1), new Point(kx, ky), d, d); continue; }
+                        if (kf.Ease == Ease.Hold) { dc.DrawRectangle(diamond, new Pen(new SolidColorBrush(Color.FromArgb(200, 0, 0, 0)), 1), new Rect(kx - d * 0.85, ky - d * 0.85, d * 1.7, d * 1.7)); continue; }
                         dc.DrawGeometry(diamond, new Pen(new SolidColorBrush(Color.FromArgb(200, 0, 0, 0)), 1), Geometry.Parse($"M {kx - d:0.#},{ky:0.#} L {kx:0.#},{ky - d:0.#} L {kx + d:0.#},{ky:0.#} L {kx:0.#},{ky + d:0.#} Z"));
                     }
                 }
@@ -560,6 +565,11 @@ public sealed class TimelineView : FrameworkElement
     {
         base.OnMouseDown(e);
         var p = e.GetPosition(this);
+        if (e.ChangedButton == MouseButton.Right && p.X >= HeaderWidth && _selected is { } keyItem && KeyDiamondAt(p) is { } keyAt)
+        {
+            KeyframeMenuRequested?.Invoke(keyItem, keyAt);   // how this keyframe eases into the next one, as in other editors
+            return;
+        }
         if (e.ChangedButton == MouseButton.Right && p.X >= HeaderWidth && ItemAt(p) is { } rightHit)
         {
             if (!_sel.Contains(rightHit.id)) { _sel.Clear(); foreach (var g in _project.GroupOf(rightHit.id)) _sel.Add(g); _selected = rightHit.id; InvalidateVisual(); SelectionChanged?.Invoke(_selected); }

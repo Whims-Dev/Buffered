@@ -41,6 +41,43 @@ public partial class AdvancedEditor
         }
     }
 
+    /// <summary>The easing choices for the keyframes at a time (ticked: the one they have now).</summary>
+    private void AddEaseItems(ItemsControl menu, Guid id, double timelineTime, KeyProp? only = null)
+    {
+        var now = _h.Current.EaseAt(id, timelineTime);
+        foreach (var (ease, name) in Keyframe.Names)
+        {
+            var m = new MenuItem { Header = name, IsCheckable = true, IsChecked = now == ease };
+            m.Click += (_, _) =>
+            {
+                var p = _h.Current;
+                foreach (var target in Tl.Selection.DefaultIfEmpty(id)) p = p.SetEase(target, timelineTime, ease, only);
+                _h.Apply(p); AfterEdit();
+                StatusText.Text = $"Keyframe: {name}";
+            };
+            menu.Items.Add(m);
+        }
+    }
+
+    /// <summary>Right click on a keyframe diamond on the timeline: how it eases into the next keyframe, or remove it.</summary>
+    private void ShowKeyframeMenu(Guid id, double timelineTime)
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(new MenuItem { Header = "How it moves on to the next keyframe", IsEnabled = false });
+        AddEaseItems(menu, id, timelineTime);
+        menu.Items.Add(new Separator());
+        var go = new MenuItem { Header = "Go to this keyframe" }; go.Click += (_, _) => SetTime(timelineTime, true);
+        var remove = new MenuItem { Header = "Remove this keyframe" };
+        remove.Click += (_, _) =>
+        {
+            var p = _h.Current;
+            if (p.Find(id)?.Props.Keys is { } keys) foreach (var k in keys) p = p.RemoveKey(id, k.Prop, timelineTime);
+            _h.Apply(p); AfterEdit();
+        };
+        menu.Items.Add(go); menu.Items.Add(remove);
+        menu.IsOpen = true;
+    }
+
     private void Key_Click(object sender, RoutedEventArgs e)
     {
         if (FromTag(sender) is not { } prop || _selected is not { } id || _h.Current.Find(id) is not { } it) return;
@@ -63,6 +100,11 @@ public partial class AdvancedEditor
     {
         if (FromTag(sender) is not { } prop || _selected is not { } id || !(_h.Current.Find(id)?.Props.HasKeys(prop) ?? false)) return;
         var menu = new ContextMenu();
+        if (_h.Current.Find(id) is { } item && item.Props.FramesOf(prop).Any(f => Math.Abs(f.Time - (_t - item.Start)) < 0.03))
+        {
+            AddEaseItems(menu, id, _t, prop);   // the keyframe at the playhead: how it moves on to the next one
+            menu.Items.Add(new Separator());
+        }
         var remove = new MenuItem { Header = $"Remove the {Names[prop]} animation" };
         remove.Click += (_, _) =>
         {

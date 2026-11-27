@@ -209,7 +209,8 @@ public static class ExportGraph
         for (int i = frames.Count - 1; i >= 1; i--)
         {
             double t0 = offset + frames[i - 1].Time, t1 = offset + frames[i].Time;
-            string seg = t1 - t0 <= 1e-6 ? V(frames[i]) : $"{V(frames[i - 1])}+({N(frames[i].Value * scaleValues - frames[i - 1].Value * scaleValues)})*(t-{N(t0)})/{N(t1 - t0)}";
+            string u = $"(t-{N(t0)})/{N(t1 - t0)}";
+            string seg = t1 - t0 <= 1e-6 ? V(frames[i]) : $"{V(frames[i - 1])}+({N(frames[i].Value * scaleValues - frames[i - 1].Value * scaleValues)})*{Keyframe.ShapeExpr(frames[i - 1].Ease, u)}";   // eased as the keyframe says
             expr = $"if(lt(t,{N(t1)}),{seg},{expr})";
         }
         return $"if(lt(t,{N(offset + frames[0].Time)}),{V(frames[0])},{expr})";
