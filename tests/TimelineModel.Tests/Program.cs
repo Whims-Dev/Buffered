@@ -340,4 +340,19 @@ Project Base() => Project.Empty((TrackKind.Video, "V1"), (TrackKind.Video, "V2")
   var old = ProjectFile.FromJson("{\"Version\":1,\"Name\":\"o\",\"Aspect\":1.7,\"Project\":{\"Tracks\":[{\"Id\":\"" + Guid.NewGuid() + "\",\"Kind\":\"Video\",\"Name\":\"V\",\"Items\":[{\"Id\":\"" + Guid.NewGuid() + "\",\"Kind\":\"Video\",\"Source\":\"a.mp4\",\"SourceIn\":0,\"SourceOut\":5,\"Start\":0,\"Props\":{\"Keys\":[{\"Prop\":\"Opacity\",\"Frames\":[{\"Time\":0,\"Value\":0},{\"Time\":2,\"Value\":1}]}]}}]}],\"Markers\":null},\"SourceLengths\":{}}");
   Check(old is not null && old.Project.Items.First().Props.FramesOf(KeyProp.Opacity)[0].Ease == Ease.Linear, "keyframes saved before easing existed are linear"); }
 
+// Text animations (In and Out)
+{ var txt = new TimelineItem(Guid.NewGuid(), ItemKind.Text, "", 0, 4, 1, new ItemProps(Text: "Hello", PosY: 0.5, AnimIn: TextAnimations.Fade, AnimInDur: 0.5, AnimOut: TextAnimations.SlideUp, AnimOutDur: 1));
+  var b = TextAnimations.Bake(txt).Props;
+  Check(Near(b.ValueAt(KeyProp.Opacity, 0), 0) && Near(b.ValueAt(KeyProp.Opacity, 0.5), 1) && Near(b.ValueAt(KeyProp.Opacity, 2), 1), "fade in: from nothing to full over its length, then stays");
+  Check(Near(b.ValueAt(KeyProp.PosY, 3), 0.5) && Near(b.ValueAt(KeyProp.PosY, 4), 0.42) && Near(b.ValueAt(KeyProp.Opacity, 4), 0), "slide up out: rises and fades over the last second");
+  var pop = TextAnimations.Bake(txt with { Props = txt.Props with { AnimIn = TextAnimations.Pop, AnimOut = null } }).Props;
+  double peak = Enumerable.Range(0, 50).Max(i => pop.ValueAt(KeyProp.Scale, i * 0.01));
+  Check(pop.ValueAt(KeyProp.Scale, 0) < 0.5 && peak > 1.05 && Near(pop.ValueAt(KeyProp.Scale, 0.5), 1), "pop grows past its size and settles back");
+  var longAnim = TextAnimations.Bake(txt with { Props = txt.Props with { AnimInDur = 10, AnimOut = null } }).Props;
+  Check(Near(longAnim.ValueAt(KeyProp.Opacity, 2), 1), "an animation is never longer than half the text");
+  var tw = new ItemProps(Text: "Hello", AnimIn: TextAnimations.Typewriter, AnimInDur: 1);
+  Check(TextAnimations.Revealed(tw, 0, 5) == 0 && TextAnimations.Revealed(tw, 0.5, 5) == 2 && TextAnimations.Revealed(tw, 1, 5) == 5 && TextAnimations.Revealed(new ItemProps(), 0, 5) == 5, "a typewriter shows the letters one by one over its length");
+  var pj = Base().AddTrack(TrackKind.Text, "T").Add(0, txt)!;
+  Check(pj.Rendered().Find(txt.Id)!.Props.HasKeys(KeyProp.Opacity) && !pj.Find(txt.Id)!.Props.HasKeys(KeyProp.Opacity), "the animation is played as keyframes, without changing the text's own settings"); }
+
 Console.WriteLine(fails == 0 ? "all passed" : $"{fails} FAILED"); return fails;

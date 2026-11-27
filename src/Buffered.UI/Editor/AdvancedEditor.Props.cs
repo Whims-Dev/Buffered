@@ -38,6 +38,7 @@ public partial class AdvancedEditor
             FadeInSlider.Maximum = FadeOutSlider.Maximum = maxFade;
             double at = _t - it.Start;
             if (effect) ShowEffectProps(it);
+            if (it.Kind == ItemKind.Text) ShowTextAnimProps(it);
             OpacitySlider.Value = it.Props.ValueAt(KeyProp.Opacity, at) * 100;
             VolumeSlider.Value = it.Props.ValueAt(KeyProp.Volume, at) * 100;
             FadeInSlider.Value = it.Fades.In; FadeOutSlider.Value = it.Fades.Out;

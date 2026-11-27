@@ -17,6 +17,8 @@ public partial class AdvancedEditor
         foreach (var (_, name) in Effects.All) EffectBox.Items.Add(name);
         foreach (var (_, name) in Transitions.Styles) StyleBox.Items.Add(name);
         foreach (var (_, name) in Transitions.Directions) DirectionBox.Items.Add(name);
+        foreach (var (_, name) in TextAnimations.InChoices) AnimInBox.Items.Add(name);
+        foreach (var (_, name) in TextAnimations.OutChoices) AnimOutBox.Items.Add(name);
         foreach (var hex in new[] { "#000000", "#FFFFFF", "#FF3B3B", "#FFD84D", "#4D9DFF", "#6BCB77", "#C77DFF" })
         {
             var sw = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 0, 6, 6), Cursor = System.Windows.Input.Cursors.Hand, Tag = hex,
@@ -131,6 +133,34 @@ public partial class AdvancedEditor
         EffectAmountValue.Text = $"{EffectAmountSlider.Value:0}%";
         PeakSlider.Value = it.Props.Peak * 100; HoldSlider.Value = it.Props.Hold * 100;
         PeakValue.Text = $"{PeakSlider.Value:0}% in"; HoldValue.Text = $"{HoldSlider.Value:0}%";
+    }
+
+    // ---- text animations (In and Out, each a preset and a length)
+
+    private void TextAnim_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_uiBusy) return;
+        string? animIn = AnimInBox.SelectedIndex >= 0 ? TextAnimations.InChoices[AnimInBox.SelectedIndex].Id : null;
+        string? animOut = AnimOutBox.SelectedIndex >= 0 ? TextAnimations.OutChoices[AnimOutBox.SelectedIndex].Id : null;
+        ApplyToSelection(o => sender == AnimInBox ? o with { AnimIn = animIn } : o with { AnimOut = animOut }, "text animation");
+        ShowProps();
+    }
+
+    private void TextAnimLength_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        AnimInValue.Text = $"{AnimInSlider.Value:0.0} s"; AnimOutValue.Text = $"{AnimOutSlider.Value:0.0} s";
+        if (_uiBusy) return;
+        ApplyToSelection(o => sender == AnimInSlider ? o with { AnimInDur = AnimInSlider.Value } : o with { AnimOutDur = AnimOutSlider.Value }, "animation length");
+    }
+
+    private void ShowTextAnimProps(TimelineItem it)
+    {
+        AnimInBox.SelectedIndex = Math.Max(0, Array.FindIndex(TextAnimations.InChoices, c => c.Id == it.Props.AnimIn));
+        AnimOutBox.SelectedIndex = Math.Max(0, Array.FindIndex(TextAnimations.OutChoices, c => c.Id == it.Props.AnimOut));
+        AnimInSlider.Value = it.Props.AnimInDur; AnimOutSlider.Value = it.Props.AnimOutDur;
+        AnimInValue.Text = $"{AnimInSlider.Value:0.0} s"; AnimOutValue.Text = $"{AnimOutSlider.Value:0.0} s";
+        Vis(it.Props.AnimIn is not null, AnimInRow, AnimInSlider);
+        Vis(it.Props.AnimOut is not null, AnimOutRow, AnimOutSlider);
     }
 
     // ---- on the preview

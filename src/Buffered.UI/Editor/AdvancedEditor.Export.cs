@@ -95,6 +95,10 @@ public partial class AdvancedEditor
         foreach (var it in project.Items.Where(i => i.Kind == ItemKind.Image && GifAnimation.IsGif(i.Source)))
             if (GifFor(it.Source) is { } gif) sequences[it.Id] = WriteGifSequence(it, gif, choice.Fps, work);
 
+        // a typewriter is drawn out as one picture of the words for every frame (the letters shown so far, in their places)
+        foreach (var it in project.Items.Where(i => i.Kind == ItemKind.Text && i.Props.AnimIn == TextAnimations.Typewriter))
+            sequences[it.Id] = WriteTypewriterSequence(it, h, choice.Fps, work);
+
         var plan = ExportGraph.Build(project, options, i => _mixer.PathOf($"{i.Source}#{i.Stream}"), i => layers.TryGetValue(i.Id, out var p) ? p : null,
             i => sequences.TryGetValue(i.Id, out var s) ? s : null);
         string temp = Path.Combine(Path.GetDirectoryName(choice.Path)!, "." + Path.GetFileNameWithoutExtension(choice.Path) + ".part.mp4");
@@ -179,12 +183,31 @@ public partial class AdvancedEditor
     /// Draws a text item as a tight transparent picture of its words (with room for the shadow), at the biggest size the item ever has.
     /// The export scales it down and puts it where each moment needs, so the words can move and grow smoothly.
     /// </summary>
-    private void RenderTextLayer(TimelineItem it, int H, string path)
+    /// <summary>The pictures of a typewriter, one per frame: each letter count is drawn once and copied for the frames that show it.</summary>
+    private string WriteTypewriterSequence(TimelineItem it, int H, int fps, string work)
+    {
+        string dir = Path.Combine(work, "tw_" + it.Id.ToString("N"));
+        Directory.CreateDirectory(dir);
+        int letters = (it.Props.Text ?? "").Length;
+        var written = new Dictionary<int, string>();
+        int frames = (int)Math.Ceiling(it.Length * fps) + 1;
+        for (int k = 0; k < frames; k++)
+        {
+            int shown = TextAnimations.Revealed(it.Props, k / (double)fps, letters);
+            string file = Path.Combine(dir, $"{k + 1:00000}.png");
+            if (written.TryGetValue(shown, out var first)) File.Copy(first, file, overwrite: true);
+            else { RenderTextLayer(it, H, file, shown); written[shown] = file; }
+        }
+        return Path.Combine(dir, "%05d.png");
+    }
+
+    private void RenderTextLayer(TimelineItem it, int H, string path, int? reveal = null)
     {
         double k = H / Math.Max(1, Stage.Height);
         double biggest = ExportGraph.TextRenderSize(it.Props);
         var tb = new OutlinedText { Effect = new DropShadowEffect { BlurRadius = 6 * k, ShadowDepth = 1 * k, Opacity = 0.75 } };
         tb.Apply(it.Props, H * biggest);
+        tb.Reveal = reveal;
         tb.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         int pad = (int)Math.Ceiling(10 * k * Math.Max(1, biggest * 12));
         int W = Math.Max(2, (int)Math.Ceiling(tb.DesiredSize.Width) + 2 * pad), Hh = Math.Max(2, (int)Math.Ceiling(tb.DesiredSize.Height) + 2 * pad);

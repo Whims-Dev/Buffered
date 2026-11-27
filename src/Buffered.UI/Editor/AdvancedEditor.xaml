@@ -194,6 +194,14 @@
                             <WrapPanel x:Name="OutlineSwatches" Margin="0,0,0,10"/>
                             <TextBlock Text="Background box" Margin="0,0,0,6"/>
                             <WrapPanel x:Name="BoxSwatches" Margin="0,0,0,10"/>
+                            <TextBlock Text="Animation in" Margin="0,4,0,4"/>
+                            <ComboBox x:Name="AnimInBox" Margin="0,0,0,6" SelectionChanged="TextAnim_Changed"/>
+                            <DockPanel x:Name="AnimInRow" Margin="0,0,0,10"><TextBlock x:Name="AnimInValue" DockPanel.Dock="Right" Style="{StaticResource Caption}"/><TextBlock Text="Length" Style="{StaticResource Caption}"/></DockPanel>
+                            <Slider x:Name="AnimInSlider" Minimum="0.1" Maximum="3" Margin="0,-6,0,10" ValueChanged="TextAnimLength_Changed"/>
+                            <TextBlock Text="Animation out" Margin="0,4,0,4"/>
+                            <ComboBox x:Name="AnimOutBox" Margin="0,0,0,6" SelectionChanged="TextAnim_Changed"/>
+                            <DockPanel x:Name="AnimOutRow" Margin="0,0,0,10"><TextBlock x:Name="AnimOutValue" DockPanel.Dock="Right" Style="{StaticResource Caption}"/><TextBlock Text="Length" Style="{StaticResource Caption}"/></DockPanel>
+                            <Slider x:Name="AnimOutSlider" Minimum="0.1" Maximum="3" Margin="0,-6,0,10" ValueChanged="TextAnimLength_Changed"/>
                         </StackPanel>
                         <StackPanel x:Name="CropPanel" Margin="0,0,0,2">
                             <TextBlock Text="Crop" Margin="0,0,0,6"/>

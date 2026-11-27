@@ -56,6 +56,9 @@ public static class Transitions
     /// <summary>The edit as it is played and exported: every blending transition turned into two overlapping, animated clips. The edit itself is not changed.</summary>
     public static Project Rendered(this Project p)
     {
+        // text animations become keyframes (see TextAnimations.cs)
+        if (p.Items.Any(i => i.Kind == ItemKind.Text && (i.Props.AnimIn is not null || i.Props.AnimOut is not null)))
+            p = p with { Tracks = p.Tracks.Select(t => t.Kind == TrackKind.Text || t.Items.Any(i => i.Kind == ItemKind.Text) ? t with { Items = t.Items.Select(TextAnimations.Bake).ToImmutableList() } : t).ToImmutableList() };
         var list = p.Tracks.Where(t => t.Kind == TrackKind.Effect && !t.Hidden).SelectMany(t => t.Items).Where(Blends).OrderBy(i => i.Start).ToList();
         foreach (var fx in list) p = Apply(p, fx);
         return p;

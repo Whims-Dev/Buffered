@@ -501,7 +501,7 @@ public partial class AdvancedEditor
         return img;
     }
 
-    private void RenderOverlay() => RenderOverlay(_h.Current, _t);
+    private void RenderOverlay() => RenderOverlay(Shown(), _t);   // as it is played: with text animations
 
     /// <summary>Shows the text and pictures that are under the playhead, over the video, with their opacity, fades, place and size.</summary>
     private void RenderOverlay(Project p, double t)
@@ -525,6 +525,7 @@ public partial class AdvancedEditor
                 if (box.Child is not OutlinedText tb)
                     box.Child = tb = new OutlinedText { Effect = new DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Opacity = 0.75 } };
                 tb.Apply(it.Props, H * it.Props.ValueAt(KeyProp.TextSize, at) * scale);
+                tb.Reveal = it.Props.AnimIn == TextAnimations.Typewriter ? TextAnimations.Revealed(it.Props, at, (it.Props.Text ?? "").Length) : null;
             }
             else
             {

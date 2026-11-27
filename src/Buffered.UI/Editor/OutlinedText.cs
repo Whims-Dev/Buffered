@@ -19,6 +19,8 @@ public sealed class OutlinedText : FrameworkElement
     public Brush? Stroke { get; set; }
     public double StrokeWidth { get; set; }
     public Brush? Box { get; set; }
+    /// <summary>How many letters are shown (a typewriter); null for all of them. The words keep their place: the rest are only hidden.</summary>
+    public int? Reveal { get; set; }
 
     private static Brush BrushOf(string? hex, Brush fallback)
     {
@@ -61,6 +63,14 @@ public sealed class OutlinedText : FrameworkElement
         if (Box is not null) dc.DrawRoundedRectangle(Box, null, new Rect(0, 0, w, h), Size * 0.18, Size * 0.18);
         f.MaxTextWidth = Math.Max(1, f.WidthIncludingTrailingWhitespace);
         var origin = new Point(Room, Room);
+        bool clipped = false;
+        if (Reveal is { } shown && shown < (Text ?? "").Length)
+        {
+            var letters = shown <= 0 ? null : f.BuildHighlightGeometry(origin, 0, shown);
+            // the letters' boxes, grown by the outline so it is not cut off
+            dc.PushClip(letters is null ? Geometry.Empty : new CombinedGeometry(GeometryCombineMode.Union, letters, letters.GetWidenedPathGeometry(new Pen(Brushes.Black, StrokeWidth * 2 + 2))));
+            clipped = true;
+        }
         if (Stroke is not null && StrokeWidth > 0.01)
         {
             var geometry = f.BuildGeometry(origin);
@@ -68,5 +78,6 @@ public sealed class OutlinedText : FrameworkElement
             dc.DrawGeometry(Fill, null, geometry);
         }
         else dc.DrawText(f, origin);
+        if (clipped) dc.Pop();
     }
 }

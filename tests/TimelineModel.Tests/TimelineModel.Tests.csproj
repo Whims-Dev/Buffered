@@ -14,6 +14,7 @@
     <Compile Include="..\..\src\Buffered.UI\Editor\BeatFinder.cs" Link="BeatFinder.cs" />
     <Compile Include="..\..\src\Buffered.UI\Library\ListSync.cs" Link="ListSync.cs" />
     <Compile Include="..\..\src\Buffered.UI\Editor\Transitions.cs" Link="Transitions.cs" />
+    <Compile Include="..\..\src\Buffered.UI\Editor\TextAnimations.cs" Link="TextAnimations.cs" />
   </ItemGroup>
 
 </Project>

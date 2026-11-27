@@ -73,7 +73,8 @@ public static class ExportGraph
                 {
                     string? png = layerFor(it);
                     if (png is null) { layer--; continue; }
-                    inputs.AddRange(new[] { "-loop", "1", "-framerate", o.Fps.ToString(CultureInfo.InvariantCulture), "-t", N(len), "-i", png });
+                    if (sequenceFor?.Invoke(it) is { } words) inputs.AddRange(new[] { "-framerate", o.Fps.ToString(CultureInfo.InvariantCulture), "-t", N(len), "-i", words });   // a typewriter: a picture for every frame
+                    else inputs.AddRange(new[] { "-loop", "1", "-framerate", o.Fps.ToString(CultureInfo.InvariantCulture), "-t", N(len), "-i", png });
                     graph.Append($"[{index}:v]format=rgba").Append(TextScaleBy(it)).Append(RotateBy(it)).Append(post).Append($",setpts=PTS-STARTPTS+{N(it.Start)}/TB[{tag}];");
                     graph.Append($"[{last}][{tag}]overlay=x={x}-overlay_w/2:y={y}-overlay_h/2:eof_action=pass:format=auto[o{layer}];");
                 }
