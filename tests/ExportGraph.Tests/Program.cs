@@ -141,6 +141,31 @@ if (haveFfmpeg && File.Exists(clip))
     double eq = Mean(Frame(easedOut, 0.5)), lq = Mean(Frame(linearOut, 0.5)), full = Mean(Frame(plainOut, 0.5));
     Console.WriteLine($"      at a quarter of the fade: eased={eq:0}  linear={lq:0}  full={full:0}");
     Check(re1 == 0 && re2 == 0 && eq < lq - 5 && lq < full, "an eased keyframe is followed in the export");
+    // transitions between two clips, in a real export: a red clip, then a blue one (each cut from a longer file, so both have footage past the cut)
+    string red = Path.Combine(dir, "red.mp4"), blue = Path.Combine(dir, "blue.mp4");
+    Run3("ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=red:s=640x360:r=30:d=4", "-c:v", "libx264", "-pix_fmt", "yuv420p", red);
+    Run3("ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=blue:s=640x360:r=30:d=4", "-c:v", "libx264", "-pix_fmt", "yuv420p", blue);
+    (int R, int G, int B) Rgb(string file, double at, double xShare)
+    {
+        var q = new ProcessStartInfo("ffmpeg") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        int x = (int)(640 * xShare);
+        foreach (var arg in new[] { "-loglevel", "error", "-ss", at.ToString(System.Globalization.CultureInfo.InvariantCulture), "-i", "", "-frames:v", "1", "-vf", $"scale=640:360,crop=1:1:{x}:180,format=rgb24", "-f", "rawvideo", "-" }) q.ArgumentList.Add(arg == "" ? file : arg);
+        using var pr = Process.Start(q)!; var ms = new MemoryStream(); pr.StandardOutput.BaseStream.CopyTo(ms); pr.WaitForExit();
+        var b = ms.ToArray(); return b.Length >= 3 ? (b[0], b[1], b[2]) : (-1, -1, -1);
+    }
+    var clipA = new TimelineItem(Guid.NewGuid(), ItemKind.Video, red, 0, 2, 0, new ItemProps());
+    var clipB = new TimelineItem(Guid.NewGuid(), ItemKind.Video, blue, 1, 3, 2, new ItemProps());
+    var cutP = Project.Empty((TrackKind.Effect, "Effects"), (TrackKind.Video, "V")).Add(1, clipA)!.Add(1, clipB)!;
+    TimelineItem Tr(string style, string? dirn = null) => new(Guid.NewGuid(), ItemKind.Effect, "", 0, 1, 1.5, new ItemProps(Effect: Effects.Transition, Style: style, Direction: dirn));
+    string dissolveOut = Path.Combine(dir, "tr_dissolve.mp4"), pushOut = Path.Combine(dir, "tr_push.mp4");
+    int rd = RunFx(cutP.Add(0, Tr(Transitions.Dissolve))!.Rendered(), dissolveOut);
+    int rp = RunFx(cutP.Add(0, Tr(Transitions.Push, Transitions.Left))!.Rendered(), pushOut);
+    var before = Rgb(dissolveOut, 1.2, 0.5); var mid = Rgb(dissolveOut, 2.0, 0.5); var after = Rgb(dissolveOut, 2.8, 0.5);
+    Console.WriteLine($"      dissolve: 1.2s {before}  2.0s {mid}  2.8s {after}");
+    Check(rd == 0 && before.R > 200 && before.B < 60 && mid.R is > 60 and < 200 && mid.B is > 60 and < 200 && after.B > 200 && after.R < 60, "a cross dissolve blends red into blue over the cut");
+    var pushL = Rgb(pushOut, 2.0, 0.2); var pr2 = Rgb(pushOut, 2.0, 0.8);
+    Console.WriteLine($"      push at the middle: left {pushL}  right {pr2}");
+    Check(rp == 0 && pushL.R > 200 && pushL.B < 60 && pr2.B > 200 && pr2.R < 60, "a push has the old clip on the left and the new one coming in on the right halfway through");
     Check(ExportGraph.ExtraFiltersFor(baseP.Add(0, Fx(Effects.Shake, 1.0, 0.6))!).Contains("split"), "a shake says it needs the split filter");
 }
 

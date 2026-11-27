@@ -13,6 +13,7 @@
     <Compile Include="..\..\src\Buffered.UI\Editor\Subtitles.cs" Link="Subtitles.cs" />
     <Compile Include="..\..\src\Buffered.UI\Editor\BeatFinder.cs" Link="BeatFinder.cs" />
     <Compile Include="..\..\src\Buffered.UI\Library\ListSync.cs" Link="ListSync.cs" />
+    <Compile Include="..\..\src\Buffered.UI\Editor\Transitions.cs" Link="Transitions.cs" />
   </ItemGroup>
 
 </Project>

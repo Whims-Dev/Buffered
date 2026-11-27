@@ -208,6 +208,7 @@ public partial class AdvancedEditor : UserControl
 
     private void PushLanesOf(Project proj)
     {
+        proj = proj.Rendered();   // the sound of clips that cross a transition overlaps and crossfades
         var lanes = proj.Tracks.Where(t => t.IsHeardIn(proj))
             .SelectMany(t => t.Items).Where(i => i.Kind == ItemKind.Audio)
             .Select(i => new TimelineMixer.Lane($"{i.Source}#{i.Stream}", i.Start, i.SourceIn, i.Length, i.Props.Speed, (float)i.Props.Volume, i.Fades.In, i.Fades.Out, i.Props.HasKeys(KeyProp.Volume) ? i.Props.FramesOf(KeyProp.Volume).ToArray() : null, i.Props)).ToArray();
@@ -351,26 +352,12 @@ public partial class AdvancedEditor : UserControl
         double at = CutTime() ?? _t;
         var menu = new ContextMenu { PlacementTarget = TransitionButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
         void Add(string text, double seconds) { var m = new MenuItem { Header = text }; m.Click += (_, _) => { _h.Apply(_h.Current.TransitionAt(at, seconds)); AfterEdit(); }; menu.Items.Add(m); }
-        void Dissolve(string text, double seconds)
-        {
-            var m = new MenuItem { Header = text };
-            m.Click += (_, _) =>
-            {
-                var (next, changed) = _h.Current.CrossDissolveAt(at, seconds);
-                if (changed == 0) { StatusText.Text = "No extra footage before this cut to dissolve with (a clip that was cut from a longer one has it), or nothing meets here"; return; }
-                _h.Apply(next); AfterEdit();
-            };
-            menu.Items.Add(m);
-        }
         foreach (var preset in TransitionPresets)
         {
             var m = new MenuItem { Header = $"{preset.Name} ({preset.Seconds:0.#} s)" };
             var chosen = preset; m.Click += (_, _) => AddTransition(chosen);
             menu.Items.Add(m);
         }
-        menu.Items.Add(new Separator());
-        Dissolve("Cross-dissolve (moves the next clip earlier), quick (0.5 s)", 0.5);
-        Dissolve("Cross-dissolve (moves the next clip earlier), smooth (1 s)", 1.0);
         menu.Items.Add(new Separator());
         Add("Remove the fades at this cut", 0);
         menu.IsOpen = true;

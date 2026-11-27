@@ -140,12 +140,26 @@
                             <TextBlock Text="Effect" Margin="0,0,0,4"/>
                             <ComboBox x:Name="EffectBox" Margin="0,0,0,10" SelectionChanged="EffectType_Changed"/>
                             <StackPanel x:Name="TransitionProps">
+                                <TextBlock Text="Style" Margin="0,0,0,4"/>
+                                <ComboBox x:Name="StyleBox" Margin="0,0,0,10" SelectionChanged="TransitionStyle_Changed"/>
+                                <StackPanel x:Name="DirectionRow">
+                                    <TextBlock Text="Direction" Margin="0,0,0,4"/>
+                                    <ComboBox x:Name="DirectionBox" Margin="0,0,0,10" SelectionChanged="TransitionDirection_Changed"/>
+                                </StackPanel>
+                                <TextBlock Text="Place on the cut" Margin="0,0,0,6"/>
+                                <WrapPanel Margin="0,0,0,10">
+                                    <Button Content="Centre" Tag="centre" Height="28" Padding="10,0" Margin="0,0,6,6" Click="TransitionAlign_Click" ToolTip="Half before the cut, half after (uses footage from both clips)"/>
+                                    <Button Content="Start at cut" Tag="start" Height="28" Padding="10,0" Margin="0,0,6,6" Click="TransitionAlign_Click" ToolTip="Begins at the cut (needs no footage before the next clip)"/>
+                                    <Button Content="End at cut" Tag="end" Height="28" Padding="10,0" Margin="0,0,6,6" Click="TransitionAlign_Click" ToolTip="Ends at the cut"/>
+                                </WrapPanel>
+                                <StackPanel x:Name="DipProps">
                                 <TextBlock Text="Colour it goes to" Margin="0,0,0,6"/>
                                 <WrapPanel x:Name="EffectSwatches" Margin="0,0,0,10"/>
                                 <DockPanel Margin="0,0,0,10"><TextBlock x:Name="PeakValue" DockPanel.Dock="Right" Style="{StaticResource Caption}"/><TextBlock Text="Strongest at"/></DockPanel>
                                 <Slider x:Name="PeakSlider" Minimum="0" Maximum="100" Margin="0,-6,0,10" ValueChanged="EffectShape_Changed" ToolTip="Where in its length it is at full strength: in the middle for a dip over a cut, near the start for a flash"/>
                                 <DockPanel Margin="0,0,0,10"><TextBlock x:Name="HoldValue" DockPanel.Dock="Right" Style="{StaticResource Caption}"/><TextBlock Text="Stays at full for"/></DockPanel>
                                 <Slider x:Name="HoldSlider" Minimum="0" Maximum="90" Margin="0,-6,0,10" ValueChanged="EffectShape_Changed" ToolTip="How much of its length it holds at full strength before letting go"/>
+                                </StackPanel>
                             </StackPanel>
                             <DockPanel x:Name="EffectAmountRow" Margin="0,0,0,10"><TextBlock x:Name="EffectAmountValue" DockPanel.Dock="Right" Style="{StaticResource Caption}"/><TextBlock Text="Strength"/></DockPanel>
                             <Slider x:Name="EffectAmountSlider" Minimum="25" Maximum="300" Margin="0,-6,0,10" ValueChanged="EffectAmount_Changed"/>

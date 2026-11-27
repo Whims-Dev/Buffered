@@ -72,9 +72,17 @@ public partial class AdvancedEditor
     private static string Fmt(double t) { int m = (int)(t / 60); return $"{m}:{t - m * 60:00.0}"; }
 
     /// <summary>Makes the picture match the playhead: finds the video item under it (the topmost track wins), loads its source, keeps it in step, and applies its opacity, fades and volume.</summary>
+    // the edit as it is played: transitions turned into overlapping clips (worked out again only when the edit changes)
+    private Project? _shownFrom, _shown;
+    private Project Shown()
+    {
+        if (!ReferenceEquals(_shownFrom, _h.Current)) { _shownFrom = _h.Current; _shown = _h.Current.Rendered(); }
+        return _shown!;
+    }
+
     private void Sync(bool seek)
     {
-        var p = _h.Current;
+        var p = Shown();
         double t = _t;
         RenderOverlay(p, t);
         if (_deferSync) return;   // the page has only just been shown: the picture waits until it has been laid out

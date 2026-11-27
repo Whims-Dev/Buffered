@@ -81,7 +81,7 @@ public static class ExportGraph
                 index++;
             }
         // effects act on everything drawn so far, one after another in the order they start
-        foreach (var fx in p.Tracks.Where(t => t.Kind == TrackKind.Effect && !t.Hidden).SelectMany(t => t.Items).OrderBy(i => i.Start))
+        foreach (var fx in p.Tracks.Where(t => t.Kind == TrackKind.Effect && !t.Hidden).SelectMany(t => t.Items).Where(i => !Transitions.Blends(i)).OrderBy(i => i.Start))
         {
             double s0 = fx.Start, d = Math.Max(0.05, fx.Length);
             string tag = $"fx{layer++}";

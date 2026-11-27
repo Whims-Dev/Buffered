@@ -15,6 +15,8 @@ public partial class AdvancedEditor
     private void InitEffects()
     {
         foreach (var (_, name) in Effects.All) EffectBox.Items.Add(name);
+        foreach (var (_, name) in Transitions.Styles) StyleBox.Items.Add(name);
+        foreach (var (_, name) in Transitions.Directions) DirectionBox.Items.Add(name);
         foreach (var hex in new[] { "#000000", "#FFFFFF", "#FF3B3B", "#FFD84D", "#4D9DFF", "#6BCB77", "#C77DFF" })
         {
             var sw = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 0, 6, 6), Cursor = System.Windows.Input.Cursors.Hand, Tag = hex,
@@ -24,13 +26,17 @@ public partial class AdvancedEditor
         }
     }
 
-    /// <summary>Ready-made transitions: each is just a set of values for the same properties.</summary>
-    private static readonly (string Name, string Colour, double Peak, double Hold, double Seconds)[] TransitionPresets =
+    /// <summary>Ready-made transitions: each is just a set of values for the same properties. The first is the default, a cross dissolve, as in other editors.</summary>
+    private static readonly (string Name, string Style, string? Direction, string Colour, double Peak, double Hold, double Seconds)[] TransitionPresets =
     {
-        ("Dip to black", "#000000", 0.5, 0, 1.0),
-        ("Dip to white", "#FFFFFF", 0.5, 0, 1.0),
-        ("White flash", "#FFFFFF", 0.15, 0, 0.4),
-        ("Blackout (holds in the dark)", "#000000", 0.5, 0.4, 2.0),
+        ("Cross dissolve", Transitions.Dissolve, null, "#000000", 0.5, 0, 1.0),
+        ("Push", Transitions.Push, Transitions.Left, "#000000", 0.5, 0, 0.5),
+        ("Slide in", Transitions.Slide, Transitions.Left, "#000000", 0.5, 0, 0.5),
+        ("Zoom in", Transitions.Zoom, null, "#000000", 0.5, 0, 0.5),
+        ("Dip to black", Transitions.Dip, null, "#000000", 0.5, 0, 1.0),
+        ("Dip to white", Transitions.Dip, null, "#FFFFFF", 0.5, 0, 1.0),
+        ("White flash", Transitions.Dip, null, "#FFFFFF", 0.15, 0, 0.4),
+        ("Blackout (holds in the dark)", Transitions.Dip, null, "#000000", 0.5, 0.4, 2.0),
     };
 
     /// <summary>Puts an effect on an effect lane (the first with room, or a new one) and selects it.</summary>
@@ -45,16 +51,46 @@ public partial class AdvancedEditor
     }
 
     /// <summary>A transition centred on a cut (the selected one, or the nearest to the playhead, or the playhead itself).</summary>
-    private void AddTransition((string Name, string Colour, double Peak, double Hold, double Seconds) preset)
+    private void AddTransition((string Name, string Style, string? Direction, string Colour, double Peak, double Hold, double Seconds) preset)
     {
         double at = CutTime() ?? _t;
-        AddEffectItem(Effects.Transition, Math.Max(0, at - preset.Seconds / 2), preset.Seconds, new ItemProps(Effect: Effects.Transition, Color: preset.Colour, Peak: preset.Peak, Hold: preset.Hold));
+        AddEffectItem(Effects.Transition, Math.Max(0, at - preset.Seconds / 2), preset.Seconds,
+            new ItemProps(Effect: Effects.Transition, Color: preset.Colour, Peak: preset.Peak, Hold: preset.Hold, Style: preset.Style, Direction: preset.Direction));
+    }
+
+    private void TransitionStyle_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_uiBusy || StyleBox.SelectedIndex < 0) return;
+        string style = Transitions.Styles[StyleBox.SelectedIndex].Id;
+        ApplyToSelection(o => o with { Style = style, Effect = Effects.Canon(o.Effect), Direction = o.Direction ?? Transitions.Left }, "transition style");
+        ShowProps();
+    }
+
+    private void TransitionDirection_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_uiBusy || DirectionBox.SelectedIndex < 0) return;
+        string dir = Transitions.Directions[DirectionBox.SelectedIndex].Id;
+        ApplyToSelection(o => o with { Direction = dir }, "transition direction");
+    }
+
+    /// <summary>Puts the selected transition centred on its cut, starting at it, or ending at it (as the alignment choices of other editors).</summary>
+    private void TransitionAlign_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string how } || _selected is not { } id || _h.Current.Find(id) is not { Kind: ItemKind.Effect } fx) return;
+        var p = _h.Current;
+        double? cut = Transitions.CutFor(p, fx)?.In.Start ?? CutTime();
+        if (cut is not { } c) { StatusText.Text = "There is no cut under this transition: drag it onto the place where two clips meet"; return; }
+        double start = how switch { "start" => c, "end" => c - fx.Length, _ => c - fx.Length / 2 };
+        int lane = p.Tracks.FindIndex(t => t.Items.Any(i => i.Id == id));
+        var next = p.Move(id, lane, Math.Max(0, start));
+        if (ReferenceEquals(next, p)) { StatusText.Text = "Something else on the effect lane is in the way"; return; }
+        _h.Apply(next); AfterEdit();
     }
 
     private void EffectAdd_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string type }) return;
-        if (Effects.IsTransition(type)) AddTransition(TransitionPresets[0]); else AddEffectItem(type, _t, 0.5);
+        if (Effects.IsTransition(type)) AddTransition(TransitionPresets[0]); else AddEffectItem(type, _t, 0.5);   // a cross dissolve by default, as in other editors
     }
 
     private void EffectType_Changed(object sender, SelectionChangedEventArgs e)
@@ -85,6 +121,11 @@ public partial class AdvancedEditor
         EffectBox.SelectedIndex = Array.FindIndex(Effects.All, e => e.Id == Effects.Canon(it.Props.Effect));
         bool transition = Effects.IsTransition(it.Props.Effect);
         Vis(transition, TransitionProps);
+        string style = Transitions.StyleOf(it.Props);
+        StyleBox.SelectedIndex = Array.FindIndex(Transitions.Styles, s => s.Id == style);
+        DirectionBox.SelectedIndex = Math.Max(0, Array.FindIndex(Transitions.Directions, d => d.Id == (it.Props.Direction ?? Transitions.Left)));
+        Vis(style is Transitions.Push or Transitions.Slide, DirectionRow);
+        Vis(style == Transitions.Dip, DipProps);
         Vis(!transition, EffectAmountRow, EffectAmountSlider);
         EffectAmountSlider.Value = it.Props.Amount * 100;
         EffectAmountValue.Text = $"{EffectAmountSlider.Value:0}%";
@@ -101,13 +142,14 @@ public partial class AdvancedEditor
     private void ApplyEffects(Project p, double t)
     {
         // most edits have no effects: nothing to work out (this runs for every picture while playing)
-        if (!_effectsShown && !p.Tracks.Any(tr => tr.Kind == TrackKind.Effect && tr.Items.Count > 0)) return;
+        if (!_effectsShown && !p.Tracks.Any(tr => tr.Kind == TrackKind.Effect && tr.Items.Any(i => !Transitions.Blends(i)))) return;
         double cover = 0; string coverColour = "#000000";
         double dx = 0, dy = 0, zoom = 1;
         foreach (var fx in p.Tracks.Where(tr => tr.Kind == TrackKind.Effect && !tr.Hidden).SelectMany(tr => tr.Items))
         {
             if (t < fx.Start || t >= fx.End) continue;
             double into = t - fx.Start, s = Effects.Strength(fx.Props, into, fx.Length);
+            if (Transitions.Blends(fx)) continue;   // a dissolve, push, slide or zoom is played by the two clips themselves (see Transitions.cs)
             if (Effects.IsTransition(fx.Props.Effect)) { if (s > cover) { cover = s; coverColour = Effects.ColorOf(fx.Props); } }
             else
             {

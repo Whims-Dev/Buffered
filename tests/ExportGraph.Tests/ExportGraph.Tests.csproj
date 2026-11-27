@@ -11,6 +11,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\Buffered.UI\Editor\TimelineModel.cs" Link="TimelineModel.cs" />
     <Compile Include="..\..\src\Buffered.UI\Editor\ExportGraph.cs" Link="ExportGraph.cs" />
+    <Compile Include="..\..\src\Buffered.UI\Editor\Transitions.cs" Link="Transitions.cs" />
   </ItemGroup>
 
 </Project>

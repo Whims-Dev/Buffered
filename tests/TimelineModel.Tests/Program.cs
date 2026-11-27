@@ -141,18 +141,35 @@ Project Base() => Project.Empty((TrackKind.Video, "V1"), (TrackKind.Video, "V2")
   Check(loaded is not null && !loaded.Project.Find(a.Id)!.Props.HasKeys(KeyProp.Speed) && loaded.Project.Find(a.Id)!.Props.HasKeys(KeyProp.Scale), "speed keyframes in an old edit are dropped and the others kept");
   Check(loaded!.Project.Find(a.Id)!.Props.Keys!.Count == 1, "(nothing about speed is left in what it keeps)"); }
 
-// Cross-dissolve
-{ var a = Clip(0, 5); var b = Clip(5, 5, srcIn: 3);                   // the second clip was cut from a longer one: it has 3 seconds of footage before its start
-  var snd = Clip(0, 5) with { Kind = ItemKind.Audio }; var snd2 = Clip(5, 5, srcIn: 3) with { Kind = ItemKind.Audio };
-  var p = Base().Add(0, a)!.Add(0, b)!.Add(2, snd)!.Add(2, snd2)!;
-  var (q, n) = p.CrossDissolveAt(5, 1);
-  var nb = q.Find(b.Id)!;
-  Check(n == 2 && Near(nb.Start, 4) && Near(nb.SourceIn, 2) && Near(nb.End, 10) && Near(nb.Props.FadeIn, 1), "the clip after the cut starts a second earlier, using footage from before its start, and fades in");
-  Check(q.Tracks.FindIndex(t => t.Items.Any(i => i.Id == b.Id)) == 0 && q.Tracks.Count == 3 || q.Tracks.FindIndex(t => t.Items.Any(i => i.Id == b.Id)) < 1, "it moves to a lane above the one it was on");
-  Check(Near(q.Find(a.Id)!.End, 5) && Near(q.Find(snd.Id)!.Props.FadeOut, 1) && Near(q.Find(snd2.Id)!.Start, 4), "the picture before carries on to the cut and its sound fades out while the new sound comes in");
-  Check(q.Items.Count() == 4, "nothing is lost or doubled");
-  var none = Base().Add(0, Clip(0, 5))!.Add(0, Clip(5, 5))!.CrossDissolveAt(5, 1);
-  Check(none.Changed == 0, "a clip with no footage before its start cannot dissolve"); }
+// Transitions: a transition item on a cut is played as two overlapping clips; the edit itself is unchanged
+{ var link1 = Guid.NewGuid(); var link2 = Guid.NewGuid();
+  var a = Clip(0, 5) with { LinkId = link1 }; var b = Clip(5, 5, srcIn: 3) with { LinkId = link2 };   // the second clip was cut from a longer one: it has footage before its start
+  var snd = Clip(0, 5) with { Kind = ItemKind.Audio, LinkId = link1 }; var snd2 = Clip(5, 5, srcIn: 3) with { Kind = ItemKind.Audio, LinkId = link2 };
+  var p = Project.Empty((TrackKind.Effect, "Effects"), (TrackKind.Video, "V1"), (TrackKind.Audio, "A1")).Add(1, a)!.Add(1, b)!.Add(2, snd)!.Add(2, snd2)!;
+  TimelineItem Tr(string style, double start, double len, string? dir = null) => new(Guid.NewGuid(), ItemKind.Effect, "", 0, len, start, new ItemProps(Effect: Effects.Transition, Style: style, Direction: dir));
+  var withT = p.Add(0, Tr(Transitions.Dissolve, 4.5, 1))!;
+  var r = withT.Rendered();
+  var ra = r.Find(a.Id)!; var rb = r.Find(b.Id)!;
+  Check(Near(rb.Start, 4.5) && Near(rb.SourceIn, 2.5) && Near(ra.End, 5.5) && Near(rb.End, 10), "a centred transition: the next clip starts half a second early from its own footage, the last one runs half a second on");
+  Check(rb.Props.HasKeys(KeyProp.Opacity) && Near(rb.Props.ValueAt(KeyProp.Opacity, 0), 0) && Near(rb.Props.ValueAt(KeyProp.Opacity, 1), 1), "a dissolve fades the next clip in over the last one");
+  Check(r.TrackOf(b.Id) < r.TrackOf(a.Id) && r.Tracks.Count == p.Tracks.Count + 2, "the next clip (and its sound) are on lanes of their own, so they can overlap");
+  Check(Near(r.Find(snd.Id)!.End, 5.5) && Near(r.Find(snd.Id)!.Props.FadeOut, 1) && Near(r.Find(snd2.Id)!.Start, 4.5) && Near(r.Find(snd2.Id)!.Props.FadeIn, 1), "their sound crossfades over the same second");
+  Check(Near(withT.Find(b.Id)!.Start, 5) && withT.Find(b.Id)!.Props.Keys is null && withT.TrackOf(b.Id) == 1, "the edit itself is not changed");
+  // no footage before the next clip: the transition starts at the cut instead (Premiere and Resolve make the same choice)
+  var tight = Project.Empty((TrackKind.Effect, "E"), (TrackKind.Video, "V")).Add(1, Clip(0, 5))!.Add(1, Clip(5, 5))!;
+  var tb = tight.Tracks[1].Items.First(i => i.Start > 1);
+  var rt = tight.Add(0, Tr(Transitions.Dissolve, 4.5, 1))!.Rendered();
+  Check(Near(rt.Find(tb.Id)!.Start, 5) && Near(rt.Find(tb.Id)!.SourceIn, 0) && Near(rt.Items.First(i => i.Kind == ItemKind.Video && i.Start < 1).End, 5.5), "without footage before the next clip, it starts at the cut and the last clip runs on (its last picture held where the file ends)");
+  // push: the next clip comes in from the right and the last one goes out to the left
+  var rp = p.Add(0, Tr(Transitions.Push, 4.5, 1, Transitions.Left))!.Rendered();
+  Check(Near(rp.Find(b.Id)!.Props.ValueAt(KeyProp.PosX, 0), 1.5) && Near(rp.Find(b.Id)!.Props.ValueAt(KeyProp.PosX, 1), 0.5) && Near(rp.Find(a.Id)!.Props.ValueAt(KeyProp.PosX, 5.5), -0.5), "a push moves both clips");
+  var rs = p.Add(0, Tr(Transitions.Slide, 4.5, 1, Transitions.Down))!.Rendered();
+  Check(Near(rs.Find(b.Id)!.Props.ValueAt(KeyProp.PosY, 0), -0.5) && !rs.Find(a.Id)!.Props.HasKeys(KeyProp.PosY), "a slide moves only the next clip in (here from above)");
+  var rz = p.Add(0, Tr(Transitions.Zoom, 4.5, 1))!.Rendered();
+  Check(rz.Find(b.Id)!.Props.ValueAt(KeyProp.Scale, 0) > 1.5 && Near(rz.Find(b.Id)!.Props.ValueAt(KeyProp.Scale, 1), 1), "a zoom shrinks the next clip in from big");
+  var dip = p.Add(0, Tr(Transitions.Dip, 4.5, 1))!; Check(dip.Rendered().Items.Count() == dip.Items.Count() && Near(dip.Rendered().Find(b.Id)!.Start, 5), "a dip changes no clips (it is a sheet of colour over the picture)");
+  Check(p.Add(0, Tr(Transitions.Dissolve, 1, 1))!.Rendered().Tracks.Count == p.Tracks.Count, "a transition that is not on a cut changes nothing");
+  var legacy = new ItemProps(Effect: Effects.LegacyDipBlack); Check(Transitions.StyleOf(legacy) == Transitions.Dip, "transitions saved before styles existed are dips"); }
 
 // A main lane without gaps
 { var a = Clip(0, 5); var b = Clip(7, 3); var c = Clip(12, 2);

@@ -13,7 +13,7 @@ public enum TrackKind { Video, Audio, Text, Effect }
 /// </summary>
 public sealed record ItemProps(double Opacity = 1, double Volume = 1, double FadeIn = 0, double FadeOut = 0, double Speed = 1, string? Text = null,
     double PosX = 0.5, double PosY = 0.5, double Scale = 1, double TextSize = 0.08, string Color = "#FFFFFF", ImmutableList<KeyTrack>? Keys = null, double Rotation = 0, double CropL = 0, double CropT = 0, double CropR = 0, double CropB = 0,
-    string Font = "Segoe UI", bool Bold = true, bool Italic = false, double Outline = 0, string OutlineColor = "#000000", string? Box = null, double GifSpeed = 1, string? Effect = null, double Amount = 1, double Peak = 0.5, double Hold = 0)
+    string Font = "Segoe UI", bool Bold = true, bool Italic = false, double Outline = 0, string OutlineColor = "#000000", string? Box = null, double GifSpeed = 1, string? Effect = null, double Amount = 1, double Peak = 0.5, double Hold = 0, string? Style = null, string? Direction = null)
 {
     /// <summary>The value a property has when it is not animated (the slider's value).</summary>
     public double Base(KeyProp p) => p switch { KeyProp.Opacity => Opacity, KeyProp.Volume => Volume, KeyProp.PosX => PosX, KeyProp.PosY => PosY, KeyProp.Speed => Speed, KeyProp.TextSize => TextSize, KeyProp.Rotation => Rotation, _ => Scale };
@@ -51,7 +51,7 @@ public sealed record ItemProps(double Opacity = 1, double Volume = 1, double Fad
 
     public static double Limit(KeyProp p, double v) => p switch
     {
-        KeyProp.Opacity => Math.Clamp(v, 0, 1), KeyProp.Volume => Math.Clamp(v, 0, 2), KeyProp.PosX or KeyProp.PosY => Math.Clamp(v, 0, 1),
+        KeyProp.Opacity => Math.Clamp(v, 0, 1), KeyProp.Volume => Math.Clamp(v, 0, 2), KeyProp.PosX or KeyProp.PosY => Math.Clamp(v, -1.5, 2.5),   // beyond the frame too, so a clip can slide in from outside it
         KeyProp.Speed => Math.Clamp(v, 0.1, 8), KeyProp.TextSize => Math.Clamp(v, 0.02, 0.5), KeyProp.Rotation => Math.Clamp(v, -360, 360), _ => Math.Clamp(v, 0.05, 6),
     };
 
@@ -277,7 +277,7 @@ public sealed record Project(ImmutableList<Track> Tracks, ImmutableList<double>?
 
     [JsonIgnore] public IEnumerable<TimelineItem> Items => Tracks.SelectMany(t => t.Items);
     public TimelineItem? Find(Guid id) => Items.FirstOrDefault(i => i.Id == id);
-    private int TrackOf(Guid itemId) => Tracks.FindIndex(t => t.Items.Any(i => i.Id == itemId));
+    public int TrackOf(Guid itemId) => Tracks.FindIndex(t => t.Items.Any(i => i.Id == itemId));
 
     private Project Replace(int track, Func<ImmutableList<TimelineItem>, ImmutableList<TimelineItem>> change)
     {
@@ -492,51 +492,6 @@ public sealed record Project(ImmutableList<Track> Tracks, ImmutableList<double>?
                 });
             }
         return p;
-    }
-
-    /// <summary>
-    /// A real cross-dissolve at a cut. What starts at the cut is brought forward by <paramref name="seconds"/> (using the footage just before where it starts, so the clip must have
-    /// that much before its start: a clip cut from a longer one does) and placed on a lane of its own above, fading in while the picture before it carries on underneath. Its sound is
-    /// brought forward too and fades in while the sound before it fades out. Returns how many items were changed (0 when there was no footage to use or nothing meets at that time).
-    /// </summary>
-    public (Project Project, int Changed) CrossDissolveAt(double time, double seconds)
-    {
-        var p = this; int changed = 0;
-        foreach (var next in Items.Where(i => Math.Abs(i.Start - time) < 0.03 && i.Kind is ItemKind.Video or ItemKind.Image or ItemKind.Audio).ToList())
-        {
-            int lane = p.TrackOf(next.Id);
-            if (lane < 0 || p.Tracks[lane].Locked) continue;
-            var before = p.Tracks[lane].Items.FirstOrDefault(i => i.Id != next.Id && Math.Abs(i.End - time) < 0.03);
-            if (before is null) continue;
-            double speed = Math.Max(0.1, next.Props.Speed);
-            double d = Math.Min(seconds, Math.Min(next.SourceIn / speed, before.Length));        // how much extra footage there is before it starts
-            if (next.Kind == ItemKind.Image) d = Math.Min(seconds, before.Length);                 // a picture has no footage to run out of
-            if (d < 0.05) continue;
-
-            var moved = next with
-            {
-                Start = time - d,
-                SourceIn = next.Kind == ItemKind.Image ? next.SourceIn : next.SourceIn - d * speed,
-                SourceOut = next.Kind == ItemKind.Image ? next.SourceOut + d * speed : next.SourceOut,
-                Props = next.Props.ShiftKeys(d) with { FadeIn = d },
-            };
-            // it overlaps what is before it on its own lane, so it goes on another lane of the same kind
-            var kind = p.Tracks[lane].Kind;
-            var without = p.Replace(lane, l => l.Remove(next));
-            Project? placed = null;
-            var order = kind == TrackKind.Audio ? Enumerable.Range(0, without.Tracks.Count).Where(i => i != lane && without.Tracks[i].Kind == kind).ToList()
-                                                : Enumerable.Range(0, lane).Reverse().Where(i => without.Tracks[i].Kind == kind).ToList();   // picture: the nearest lane above
-            foreach (var i in order) { placed = without.Add(i, moved); if (placed is not null) break; }
-            if (placed is null)
-            {
-                var grown = without.AddTrack(kind, kind == TrackKind.Audio ? "Sound" : "Overlay");
-                placed = grown.Add(kind == TrackKind.Audio ? grown.Tracks.Count - 1 : 0, moved);
-            }
-            if (placed is null) continue;
-            p = placed; changed++;
-            if (before.Kind == ItemKind.Audio) p = p.SetProps(before.Id, o => o with { FadeOut = d });   // the sound before fades out while the new sound fades in
-        }
-        return (p, changed);
     }
 
     /// <summary>

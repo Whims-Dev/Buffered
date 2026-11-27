@@ -70,6 +70,7 @@ public partial class AdvancedEditor
 
     private async Task RunExportAsync(Project project, ExportChoice choice)
     {
+        project = project.Rendered();   // transitions become the overlapping, animated clips they stand for
         double aspect = _aspect;
         // the size names the shorter side: "1080p" is 1920 x 1080 for a wide video, 1080 x 1920 for a tall one, 1080 x 1080 for a square one
         int w, h;
