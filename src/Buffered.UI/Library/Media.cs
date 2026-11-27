@@ -312,7 +312,9 @@ internal static class Media
         Directory.CreateDirectory(PreviewDir);
         string path = System.IO.Path.Combine(PreviewDir, Guid.NewGuid().ToString("N") + ".mp4");
         var (code, _) = await RunAsync(lowImpact ? ProcessPriorityClass.Idle : ProcessPriorityClass.BelowNormal, Tools.Ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", source, "-map", "0:v:0", "-map", "0:a:0?",
-            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-g", "6", "-keyint_min", "6", "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-threads", lowImpact ? "1" : "2",
+            // a keyframe every 10 pictures and quick to decode, so any picture is reached fast; "superfast" at quality 23 keeps it well under the clip's own size
+            // (the old ultrafast / quality 20 copy was about twice the size of the clip: 500 MB+ for five minutes, measured)
+            "-c:v", "libx264", "-preset", "superfast", "-tune", "fastdecode", "-crf", "23", "-g", "10", "-keyint_min", "10", "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-threads", lowImpact ? "1" : "2",
             "-c:a", "copy", "-fps_mode", "passthrough", "-movflags", "+faststart", path);   // same frame timing as the original, so the trim points still line up
         if (code == 0 && File.Exists(path)) return path;
         try { File.Delete(path); } catch { }

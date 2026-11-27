@@ -24,7 +24,9 @@ internal static class ScrubCache
         return Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes($"{clip}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}")))[..20];
     }
 
-    private static string CopyPath(string key) => Path.Combine(Dir, key + ".mp4");
+    // the copies are made with the settings of this version; copies made with older (much larger) settings are removed
+    private const string Version = "-2";
+    private static string CopyPath(string key) => Path.Combine(Dir, key + Version + ".mp4");
     private static string FinePath(string key) => Path.Combine(Dir, key + ".fine");   // a note that this clip needs no copy
 
     /// <summary>How much disk the kept copies take, in megabytes.</summary>
@@ -98,6 +100,7 @@ internal static class ScrubCache
     {
         _ = Task.Run(async () =>
         {
+            if (Directory.Exists(Dir)) Trim();   // copies made by an older version go first
             foreach (var clip in clips)
             {
                 try { if (File.Exists(clip) && Existing(clip) is null && !KnownFine(clip)) await EnsureAsync(clip, null, lowImpact: true); }   // nobody is waiting for it: the lowest priority, one thread, so a game is never disturbed
@@ -111,6 +114,8 @@ internal static class ScrubCache
     {
         try
         {
+            foreach (var old in new DirectoryInfo(Dir).GetFiles("*.mp4").Where(f => !f.Name.EndsWith(Version + ".mp4", StringComparison.OrdinalIgnoreCase)))
+                try { old.Delete(); } catch (IOException) { }
             var files = new DirectoryInfo(Dir).GetFiles("*.mp4").OrderBy(f => f.LastWriteTimeUtc).ToList();
             long total = files.Sum(f => f.Length);
             foreach (var f in files)
