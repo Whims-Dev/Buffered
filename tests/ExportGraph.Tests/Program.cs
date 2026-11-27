@@ -10,7 +10,7 @@ var v1 = V(0, 0, 3, clip, new ItemProps(FadeIn: 0.5, Opacity: 0.9)); var v2 = V(
 var snd = new TimelineItem(Guid.NewGuid(), ItemKind.Audio, "pcm", 0, 3, 0, new ItemProps(Volume: 0.5, FadeIn: 1), null, "s");
 var txt = new TimelineItem(Guid.NewGuid(), ItemKind.Text, "", 0, 2, 1, new ItemProps(Text: "Hi"));
 var p = p0.Add(1, v1)!.Add(1, v2)!.Add(2, snd)!.Add(0, txt)!;
-var plan = ExportGraph.Build(p, o, i => i.Kind == ItemKind.Audio ? "x.pcm" : null, i => "x.png", s => (1920, 1080));
+var plan = ExportGraph.Build(p, o, i => i.Kind == ItemKind.Audio ? "x.pcm" : null, i => "x.png");
 Check(plan.FilterGraph.Contains("overlay") && plan.FilterGraph.Contains("fade=t=in") && plan.FilterGraph.Contains("adelay") == false && plan.HasAudio, "the graph has the picture layers, the fade and the sound");
 Check(Math.Abs(plan.Duration - 8) < 1e-6, "its length is the edit's length");
 Check(Math.Abs(ExportGraph.TempoSteps(20).Aggregate(1.0, (a, b) => a * b) - 20) < 1e-9 && ExportGraph.TempoSteps(20).All(t => t >= 0.5 && t <= 2), "the sound can be sped up 20 times in steps ffmpeg accepts");
@@ -26,7 +26,7 @@ if (haveFfmpeg && File.Exists(clip))
     int Run(string exe, params string[] args) { var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true }; foreach (var a in args) psi.ArgumentList.Add(a); using var pr = Process.Start(psi)!; var err = pr.StandardError.ReadToEndAsync(); pr.StandardOutput.ReadToEnd(); pr.WaitForExit(); if (pr.ExitCode != 0) Console.WriteLine(err.Result.Trim()); return pr.ExitCode; }
     Run("ffmpeg", "-y", "-loglevel", "error", "-i", clip, "-map", "0:a:0", "-ac", "2", "-ar", "48000", "-f", "s16le", pcm);
     Run("ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=red@0.6:s=1280x720,format=rgba", "-frames:v", "1", png);
-    var real = ExportGraph.Build(p, o, i => i.Kind == ItemKind.Audio ? pcm : null, i => png, s => (1920, 1080));
+    var real = ExportGraph.Build(p, o, i => i.Kind == ItemKind.Audio ? pcm : null, i => png);
     int code = Run("ffmpeg", ExportGraph.Arguments(real, o, outp, false).ToArray());
     Check(code == 0 && File.Exists(outp), "ffmpeg makes the video from the graph");
     var probe = new ProcessStartInfo("ffprobe", $"-v error -show_entries format=duration -of csv=p=0 \"{outp}\"") { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
@@ -46,7 +46,7 @@ if (haveFfmpeg && File.Exists(clip))
     var tp = new ItemProps(Text: "Hi", Rotation: 20).WithKey(KeyProp.Scale, 0, 0.5).WithKey(KeyProp.Scale, 2, 1.5).WithKey(KeyProp.PosY, 0, 0.2).WithKey(KeyProp.PosY, 2, 0.8);
     var at = new TimelineItem(Guid.NewGuid(), ItemKind.Text, "", 0, 2, 0.5, tp);
     var ap0 = Project.Empty((TrackKind.Text, "T"), (TrackKind.Video, "V"), (TrackKind.Audio, "A")).Add(1, av)!.Add(2, asn)!.Add(0, at)!;
-    var animated = ExportGraph.Build(ap0, o, i => i.Kind == ItemKind.Audio ? pcm : null, i => png, s => null);
+    var animated = ExportGraph.Build(ap0, o, i => i.Kind == ItemKind.Audio ? pcm : null, i => png);
     Check(animated.FilterGraph.Contains("eval=frame") && animated.FilterGraph.Contains("sendcmd") && animated.FilterGraph.Contains("if(lt(t,") && animated.FilterGraph.Contains("rotate=a="), "the animated graph has expressions for position, zoom, opacity, volume and turn");
     Check(ExportGraph.ExtraFiltersFor(ap0).Contains("sendcmd") && !ExportGraph.ExtraFiltersFor(Project.Empty()).Any(), "it says which extra filter it needs");
     int code = Run2("ffmpeg", ExportGraph.Arguments(animated, o, outp, false).ToArray());
@@ -60,7 +60,7 @@ if (haveFfmpeg && File.Exists(clip))
     string dir = Path.Combine(Path.GetTempPath(), "bf-export-test"); string outc = Path.Combine(dir, "crop.mp4");
     var cv = V(0, 0, 2, clip, new ItemProps(CropL: 0.3, CropR: 0.3, CropT: 0.1));
     var cp = Project.Empty((TrackKind.Video, "V")).Add(0, cv)!;
-    var cplan = ExportGraph.Build(cp, o, _ => null, _ => null, _ => null);
+    var cplan = ExportGraph.Build(cp, o, _ => null, _ => null);
     Check(cplan.FilterGraph.Contains("crop=w=") && ExportGraph.ExtraFiltersFor(cp).Contains("crop"), "the cropped picture has a crop filter and says it needs it");
     var psi = new ProcessStartInfo("ffmpeg") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true }; foreach (var a in ExportGraph.Arguments(cplan, o, outc, false)) psi.ArgumentList.Add(a);
     using var pc = Process.Start(psi)!; var cerr = pc.StandardError.ReadToEndAsync(); pc.StandardOutput.ReadToEnd(); pc.WaitForExit();
@@ -86,7 +86,7 @@ if (haveFfmpeg && File.Exists(clip))
         var im = new TimelineItem(Guid.NewGuid(), ItemKind.Image, white, 0, 5, 2, props);
         var pf = Project.Empty((TrackKind.Video, "V")).Add(0, im)!;
         string fo = Path.Combine(dir, "fade_" + name.Replace(' ', '_') + ".mp4");
-        var gp = ExportGraph.Build(pf, o with { Width = 1280, Height = 720 }, _ => null, _ => null, _ => (800, 600));
+        var gp = ExportGraph.Build(pf, o with { Width = 1280, Height = 720 }, _ => null, _ => null);
         int rc = Run3("ffmpeg", ExportGraph.Arguments(gp, o, fo, false).ToArray());
         int a = Lum(fo, 4.0), m1 = Lum(fo, 5.5), m2 = Lum(fo, 6.0), m3 = Lum(fo, 6.5), z = Lum(fo, 6.9);
         Console.WriteLine($"      {name}: 4.0s={a}  5.5s={m1}  6.0s={m2}  6.5s={m3}  6.9s={z}");
@@ -97,7 +97,7 @@ if (haveFfmpeg && File.Exists(clip))
     Run3("ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=white:s=640x360:r=30:d=2", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", shortV);
     var sv = new TimelineItem(Guid.NewGuid(), ItemKind.Video, shortV, 0, 3, 0, new ItemProps());
     var sp = Project.Empty((TrackKind.Video, "V")).Add(0, sv)!;
-    var sg = ExportGraph.Build(sp, o with { Width = 1280, Height = 720 }, _ => null, _ => null, _ => null);
+    var sg = ExportGraph.Build(sp, o with { Width = 1280, Height = 720 }, _ => null, _ => null);
     int src = Run3("ffmpeg", ExportGraph.Arguments(sg, o, shortOut, false).ToArray());
     int early = Lum(shortOut, 1.0), late = Lum(shortOut, 2.7);
     Console.WriteLine($"      short picture: 1.0s={early}  2.7s={late}");
@@ -108,7 +108,7 @@ if (haveFfmpeg && File.Exists(clip))
     var cv0 = new TimelineItem(Guid.NewGuid(), ItemKind.Video, chart, 0, 4, 0, new ItemProps());
     var baseP = Project.Empty((TrackKind.Effect, "Effects"), (TrackKind.Video, "V")).Add(1, cv0)!;
     byte[] Frame(string file, double at) { var q = new ProcessStartInfo("ffmpeg") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true }; foreach (var a in new[] { "-loglevel", "error", "-ss", at.ToString(System.Globalization.CultureInfo.InvariantCulture), "-i", file, "-frames:v", "1", "-vf", "scale=160:90,format=gray", "-f", "rawvideo", "-" }) q.ArgumentList.Add(a); using var pr = Process.Start(q)!; var ms = new MemoryStream(); pr.StandardOutput.BaseStream.CopyTo(ms); pr.WaitForExit(); return ms.ToArray(); }
-    int RunFx(Project pj, string outFile) { var g = ExportGraph.Build(pj, o with { Width = 640, Height = 360 }, _ => null, _ => null, _ => null); return Run3("ffmpeg", ExportGraph.Arguments(g, o, outFile, false).ToArray()); }
+    int RunFx(Project pj, string outFile) { var g = ExportGraph.Build(pj, o with { Width = 640, Height = 360 }, _ => null, _ => null); return Run3("ffmpeg", ExportGraph.Arguments(g, o, outFile, false).ToArray()); }
     TimelineItem Fx(string type, double start, double len, ItemProps? pr = null) => new(Guid.NewGuid(), ItemKind.Effect, "", 0, len, start, pr ?? new ItemProps(Effect: type));
     int r0 = RunFx(baseP, plainOut);
     int r1 = RunFx(baseP.Add(0, Fx(Effects.Transition, 1.5, 1.0, new ItemProps(Effect: Effects.Transition, Color: "#000000")))!, dipOut);

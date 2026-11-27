@@ -1,8 +1,4 @@
 using System.Diagnostics;
-using System.Drawing;
-using System.IO.Pipes;
-using System.Media;
-using System.Text.Json;
 
 namespace Buffered.Recorder;
 
@@ -22,7 +18,7 @@ sealed partial class TrayApp : ApplicationContext
     private readonly HashSet<ClipKey> _clipKeysDown = new();
     private volatile bool _saving;
     private int _ticks;
-    private string? _lastClip, _lastApp;
+    private string? _lastApp;
     private volatile bool _quit;
 
     // For the status report.

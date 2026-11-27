@@ -45,8 +45,6 @@ public static class GameWindow
         return null;
     }
 
-    public static bool IsMinimized(IntPtr hwnd) => IsIconic(hwnd);
-
     /// <summary>
     /// If the window is minimized, brings it back without activating it (so no focus is stolen) and drops it behind every
     /// other window, so it is rendering again but out of the way.

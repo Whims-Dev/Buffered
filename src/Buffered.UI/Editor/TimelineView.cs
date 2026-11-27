@@ -28,8 +28,6 @@ public sealed class TimelineView : FrameworkElement
     private double LaneH(int lane) => lane >= 0 && lane < _project.Tracks.Count ? LaneBase * Math.Clamp(_project.Tracks[lane].HeightScale, MinLaneScale, MaxLaneScale) : LaneBase;
     private double LanesTotal => Enumerable.Range(0, _project.Tracks.Count).Sum(LaneH);
 
-    /// <summary>The height that shows every lane plus room for two more, so the timeline card can be only as tall as it needs to be.</summary>
-    public double DesiredHeight => RulerHeight + LanesTotal + 2 * LaneBase + 14;
     private double _scrollY;
     private double MaxScrollY => Math.Max(0, LanesTotal - (ActualHeight - RulerHeight));
 
@@ -82,7 +80,6 @@ public sealed class TimelineView : FrameworkElement
     private readonly List<PendingBlock> _pending = new();
     public void AddPending(PendingBlock b) { _pending.Add(b); InvalidateVisual(); }
     public void RemovePending(Guid id) { _pending.RemoveAll(p => p.Id == id); InvalidateVisual(); }
-    public int LaneForEntry(MediaEntry entry, int hovered) => LaneFor(entry, hovered);
 
     /// <summary>Whether dragging sticks to edges and the playhead (turn it off for fine placement).</summary>
     public bool SnapEnabled { get; set; } = true;

@@ -1,13 +1,7 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Threading;
-using Microsoft.VisualBasic.FileIO;
 
 namespace Buffered.UI;
 

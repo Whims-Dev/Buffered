@@ -1,9 +1,3 @@
-using System.Diagnostics;
-using System.Drawing;
-using System.IO.Pipes;
-using System.Media;
-using System.Text.Json;
-
 namespace Buffered.Recorder;
 
 /// <summary>The hotkeys, and saving a clip.</summary>
@@ -108,7 +102,7 @@ sealed partial class TrayApp
         if (e is null) throw new InvalidOperationException(_stopped ? "Recording is stopped." : _error ?? "The recorder is not running.");
         // A recorded game names its own clips; otherwise the clip is named after the program that was in front.
         string? label = e.GameName is { Length: > 0 } g ? ClipNames.FriendlyName(g) : (ForegroundApp.Current() ?? _lastApp);
-        return _lastClip = e.SaveClip(label, lastSeconds, onCaptured);
+        return e.SaveClip(label, lastSeconds, onCaptured);
     }
 
     private void SaveClip(double? lastSeconds = null)

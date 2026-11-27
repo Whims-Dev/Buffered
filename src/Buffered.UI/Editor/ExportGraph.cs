@@ -26,9 +26,8 @@ public static class ExportGraph
 
     /// <param name="pcmFor">The decoded sound file (raw 48 kHz stereo 16-bit) for a sound item, or null if it is not available.</param>
     /// <param name="layerFor">The ready-made full-size picture (PNG) of a text item.</param>
-    /// <param name="imageSize">The pixel size of a picture item's file.</param>
     /// <param name="sequenceFor">For a moving picture (a GIF) drawn out as numbered pictures by the editor: the pattern of their files (such as "dir\\%05d.png"), one for each frame of the export; null for a still.</param>
-    public static Plan Build(Project p, ExportOptions o, Func<TimelineItem, string?> pcmFor, Func<TimelineItem, string?> layerFor, Func<string, (int W, int H)?> imageSize, Func<TimelineItem, string?>? sequenceFor = null)
+    public static Plan Build(Project p, ExportOptions o, Func<TimelineItem, string?> pcmFor, Func<TimelineItem, string?> layerFor, Func<TimelineItem, string?>? sequenceFor = null)
     {
         double total = Math.Max(0.1, p.Duration);
         var inputs = new List<string> { "-f", "lavfi", "-i", $"color=c=black:s={o.Width}x{o.Height}:r={o.Fps}:d={N(total)}" };
@@ -43,7 +42,7 @@ public static class ExportGraph
             {
                 double len = it.Length;
                 string tag = $"v{layer++}";
-                string fades = Fades(it, len, true);
+                string fades = Fades(it, len);
                 bool fadingOpacity = it.Props.HasKeys(KeyProp.Opacity);
                 bool turned = it.Props.HasKeys(KeyProp.Rotation) || Math.Abs(it.Props.Rotation) > 0.01;
                 bool alpha = fades.Length > 0 || fadingOpacity || it.Props.Opacity < 0.999 || turned;
@@ -264,7 +263,7 @@ public static class ExportGraph
     }
 
     /// <summary>The fade in and fade out of an item on its alpha channel (picture items).</summary>
-    private static string Fades(TimelineItem it, double len, bool alpha)
+    private static string Fades(TimelineItem it, double len)
     {
         var parts = new List<string>();
         var (fin, fout) = it.Fades;

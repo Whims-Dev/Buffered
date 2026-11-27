@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using Vortice.Direct3D11;
-using Vortice.DXGI;
 using Windows.Graphics.Capture;
 using Windows.Graphics.DirectX;
 using Windows.Graphics.DirectX.Direct3D11;

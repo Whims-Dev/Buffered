@@ -1,7 +1,4 @@
-using System.Diagnostics;
-using System.Drawing;
 using System.IO.Pipes;
-using System.Media;
 using System.Text.Json;
 
 namespace Buffered.Recorder;

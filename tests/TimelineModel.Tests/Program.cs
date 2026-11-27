@@ -250,7 +250,6 @@ Project Base() => Project.Empty((TrackKind.Video, "V1"), (TrackKind.Video, "V2")
   var p0 = Base().Add(0, v)!.Add(0, after)!;
   var pz = p0.PunchIn(v.Id, 3); var k = pz.Find(v.Id)!.Props.FramesOf(KeyProp.Scale);
   Check(k.Count == 3 && Near(k[0].Value, 1) && k[1].Value > 1.2 && Near(k[2].Value, 1) && Near(k[0].Time, 3), "punch-in: grows then eases back");
-  var sh = p0.Shake(v.Id, 3); Check(sh.Find(v.Id)!.Props.FramesOf(KeyProp.PosX).Count > 5 && sh.Find(v.Id)!.Props.FramesOf(KeyProp.PosY).Count > 5, "shake: many position keys");
   Check(ReferenceEquals(p0.PunchIn(v.Id, 9.99), p0), "no effect at the very end of an item");
   var ramp = p0.SpeedRamp(v.Id, 4, new[] { (0.5, 0.5), (1.0, 0.25) });
   var parts = ramp.Items.Where(i => i.Source == "a.mp4").OrderBy(i => i.Start).ToList();

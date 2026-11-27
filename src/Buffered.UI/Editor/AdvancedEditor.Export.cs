@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Windows;
@@ -46,7 +45,7 @@ public partial class AdvancedEditor
             string name = _projectPath is null && _clipKey is not null && _clipKey != BlankKey ? baseName + " (edit)" : baseName;
             string folder = ExportDialog.LastFolder() is { } last && Directory.Exists(last) ? last
                 : Path.GetDirectoryName(_clipKey ?? "") is { Length: > 0 } d && Directory.Exists(d) ? d : Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
-            var choice = ExportDialog.Ask(Window.GetWindow(this), _aspect, name, folder);
+            var choice = ExportDialog.Ask(Window.GetWindow(this), name, folder);
             if (choice is null) return;
             await RunExportAsync(project, choice);
         }
@@ -95,7 +94,7 @@ public partial class AdvancedEditor
         foreach (var it in project.Items.Where(i => i.Kind == ItemKind.Image && GifAnimation.IsGif(i.Source)))
             if (GifFor(it.Source) is { } gif) sequences[it.Id] = WriteGifSequence(it, gif, choice.Fps, work);
 
-        var plan = ExportGraph.Build(project, options, i => _mixer.PathOf($"{i.Source}#{i.Stream}"), i => layers.TryGetValue(i.Id, out var p) ? p : null, _ => null,
+        var plan = ExportGraph.Build(project, options, i => _mixer.PathOf($"{i.Source}#{i.Stream}"), i => layers.TryGetValue(i.Id, out var p) ? p : null,
             i => sequences.TryGetValue(i.Id, out var s) ? s : null);
         string temp = Path.Combine(Path.GetDirectoryName(choice.Path)!, "." + Path.GetFileNameWithoutExtension(choice.Path) + ".part.mp4");
 
@@ -220,7 +219,7 @@ internal static class ExportDialog
         catch (IOException) { }
     }
 
-    public static ExportChoice? Ask(Window? owner, double aspect, string suggestedName, string suggestedFolder)
+    public static ExportChoice? Ask(Window? owner, string suggestedName, string suggestedFolder)
     {
         var win = new Window { Title = "Export", Owner = owner, WindowStartupLocation = WindowStartupLocation.CenterOwner, Width = 440, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false };
         var stack = new StackPanel { Margin = new Thickness(22) };

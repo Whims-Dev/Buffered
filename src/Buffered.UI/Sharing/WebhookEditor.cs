@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -26,7 +25,7 @@ public sealed class WebhookEditor : UserControl
     private readonly Button _addButton;
     private readonly Border _form;
     private TextBox _url = null!, _name = null!;
-    private TextBlock _urlHint = null!, _nameHint = null!, _error = null!;
+    private TextBlock _error = null!;
     private Button _formAdd = null!;
     private readonly Button _formColorButton = new();
     private string _formColor = Palette[0];
@@ -231,7 +230,7 @@ public sealed class WebhookEditor : UserControl
         }
         var (urlGrid, url, urlHint) = Field("https://discord.com/api/webhooks/…");
         var (nameGrid, name, nameHint) = Field("A name for it, like Valorant squad (optional)");
-        _url = url; _urlHint = urlHint; _name = name; _nameHint = nameHint;
+        _url = url; _name = name;
         System.Windows.Automation.AutomationProperties.SetName(_url, "Webhook link");
         System.Windows.Automation.AutomationProperties.SetName(_name, "Webhook name");
 

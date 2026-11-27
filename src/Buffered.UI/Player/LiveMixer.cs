@@ -1,6 +1,5 @@
 using System.IO;
 using System.Runtime.InteropServices;
-using NAudio.CoreAudioApi;
 using NAudio.Wave;
 
 namespace Buffered.UI;

@@ -126,8 +126,6 @@ public partial class AdvancedEditor
         catch (IOException) { return new(); }
     }
 
-    public static void ShowEditsFolder() { Directory.CreateDirectory(ProjectsDir); System.Diagnostics.Process.Start("explorer.exe", ProjectsDir); }
-
     /// <summary>Asks for a saved edit file. Null if cancelled.</summary>
     public static string? PickEditFile()
     {

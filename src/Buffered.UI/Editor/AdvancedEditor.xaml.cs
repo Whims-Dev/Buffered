@@ -1,11 +1,9 @@
-using System.Windows.Media;
-using System.Collections.Immutable;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace Buffered.UI;
@@ -25,7 +23,7 @@ public partial class AdvancedEditor : UserControl
     private readonly Stopwatch _clock = new();
     private double _t, _baseT;
     private bool _playing, _videoPlaying, _uiBusy;
-    private Guid? _activeId, _selected;
+    private Guid? _selected;
     private string? _src;
     private double _pendingPos, _lastSpeed = 1;
     private TimelineMixer _mixer = new();
@@ -221,7 +219,7 @@ public partial class AdvancedEditor : UserControl
     {
         _timer.Stop(); _playing = false; _videoPlaying = false; _clock.Reset();
         try { Video.Stop(); Video.Close(); Video2.Stop(); Video2.Close(); } catch (InvalidOperationException) { }
-        _src = null; _src2 = null; _v2Playing = false; _activeId = null; _waiting = false; _seekHold = false; CancelScrub(); _openId++; _savedProject = null; _hasSession = false;
+        _src = null; _src2 = null; _v2Playing = false; _waiting = false; _seekHold = false; CancelScrub(); _openId++; _savedProject = null; _hasSession = false;
         _mixer.Dispose();
         foreach (var f in _pcmFiles) Media.TryDeleteFile(f);
         _pcmFiles.Clear();
@@ -308,11 +306,10 @@ public partial class AdvancedEditor : UserControl
         if (active is null)
         {
             if (_videoPlaying) { try { Video.Pause(); } catch (InvalidOperationException) { } _videoPlaying = false; }
-            CancelScrub(); Video.Opacity = 0; EmptyText.Visibility = Visibility.Visible; _activeId = null;
+            CancelScrub(); Video.Opacity = 0; EmptyText.Visibility = Visibility.Visible;
             return;
         }
         EmptyText.Visibility = Visibility.Collapsed;
-        _activeId = active.Id;
         double expected = active.SourceIn + active.Props.SourceAt(t - active.Start);
         _lastExpected = expected;
 
@@ -380,15 +377,15 @@ public partial class AdvancedEditor : UserControl
 
     private void FitVideo_Click(object sender, RoutedEventArgs e) => ApplyToSelection(o => o with { Scale = 1, PosX = 0.5, PosY = 0.5 }, "fit");
 
-    /// <summary>A punch-in zoom or a shake on the selected item (or the picture under the playhead if nothing is selected), starting at the playhead.</summary>
-    private void AddEffect(bool shake)
+    /// <summary>A punch-in zoom on the selected item (or the picture under the playhead if nothing is selected), starting at the playhead.</summary>
+    private void AddPunchIn()
     {
         var p = _h.Current;
         var it = _selected is { } sid ? p.Find(sid) : p.Items.FirstOrDefault(i => i.Kind == ItemKind.Video && _t >= i.Start && _t < i.End);
         if (it is null || it.Kind is ItemKind.Audio or ItemKind.Effect || _t < it.Start || _t >= it.End) { StatusText.Text = "Put the playhead on a video, picture or text first"; return; }
-        _h.Apply(shake ? p.Shake(it.Id, _t) : p.PunchIn(it.Id, _t));
+        _h.Apply(p.PunchIn(it.Id, _t));
         AfterEdit();
-        StatusText.Text = shake ? "Shake added at the playhead (X)" : "Punch-in added at the playhead (P)";
+        StatusText.Text = "Punch-in added at the playhead (P)";
     }
 
     private static readonly (string Name, (double, double)[] Parts)[] Ramps =
@@ -431,7 +428,7 @@ public partial class AdvancedEditor : UserControl
         StatusText.Text = $"Marked {times.Count} beats. Items snap to the markers (M adds or removes one at the playhead)";
     }
 
-    private void Punch_Click(object sender, RoutedEventArgs e) => AddEffect(false);
+    private void Punch_Click(object sender, RoutedEventArgs e) => AddPunchIn();
     private void Shake_Click(object sender, RoutedEventArgs e) => AddEffectItem(Effects.Shake, _t, 0.5);
 
     /// <summary>Makes the selected video or picture small and puts it in a corner (or the middle) of the frame, like a facecam.</summary>
@@ -831,7 +828,7 @@ public partial class AdvancedEditor : UserControl
             case Key.D when ctrl: Duplicate(); break;
             case Key.E when ctrl: _ = ExportAsync(); break;
             case Key.Delete: DeleteSelected(shift); break;
-            case Key.P when !ctrl: AddEffect(false); break;
+            case Key.P when !ctrl: AddPunchIn(); break;
             case Key.X when !ctrl: AddEffectItem(Effects.Shake, _t, 0.5); break;
             case Key.A when ctrl: Tl.SetSelection(_h.Current.Items.Select(i => i.Id)); _selected = Tl.Selected; ShowProps(); break;
             case Key.Z when ctrl: _h.Undo(); AfterEdit(); break;

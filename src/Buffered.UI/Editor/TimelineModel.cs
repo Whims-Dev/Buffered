@@ -623,27 +623,6 @@ public sealed record Project(ImmutableList<Track> Tracks, ImmutableList<double>?
         return SetProps(id, o => o.WithKeyBurst(KeyProp.Scale, at, end, new[] { (at, v), (at + 0.1, v * amount), (end, back) }));
     }
 
-    /// <summary>A shake: the picture jitters from side to side and settles over <paramref name="length"/> seconds. <paramref name="strength"/> is a share of the frame.</summary>
-    public Project Shake(Guid id, double timelineTime, double strength = 0.025, double length = 0.5)
-    {
-        var item = Find(id);
-        if (item is null) return this;
-        double at = Math.Clamp(timelineTime - item.Start, 0, item.Length), end = Math.Min(item.Length, at + length);
-        if (end - at < 0.12) return this;
-        double x0 = item.Props.ValueAt(KeyProp.PosX, at), y0 = item.Props.ValueAt(KeyProp.PosY, at);
-        var xs = new List<(double, double)> { (at, x0) }; var ys = new List<(double, double)> { (at, y0) };
-        var rng = new Random(7);
-        int n = (int)((end - at) / 0.05);
-        for (int i = 1; i < n; i++)
-        {
-            double fade = 1 - (double)i / n, t = at + i * 0.05;
-            xs.Add((t, x0 + (i % 2 == 0 ? 1 : -1) * strength * fade * (0.6 + 0.4 * rng.NextDouble())));
-            ys.Add((t, y0 + (i % 3 == 0 ? 1 : -1) * strength * 0.7 * fade * (0.6 + 0.4 * rng.NextDouble())));
-        }
-        xs.Add((end, item.Props.ValueAt(KeyProp.PosX, end))); ys.Add((end, item.Props.ValueAt(KeyProp.PosY, end)));
-        return SetProps(id, o => o.WithKeyBurst(KeyProp.PosX, at, end, xs).WithKeyBurst(KeyProp.PosY, at, end, ys));
-    }
-
     public Project RemoveKey(Guid id, KeyProp prop, double timelineTime)
     {
         var item = Find(id);

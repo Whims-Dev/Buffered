@@ -551,7 +551,7 @@ public partial class AdvancedEditor
             }
             Canvas.SetLeft(box, posX * W - box.DesiredSize.Width / 2);
             Canvas.SetTop(box, posY * H - box.DesiredSize.Height / 2);
-            if (it.Id == _selected) PlaceScaleHandle(it, box);
+            if (it.Id == _selected) PlaceScaleHandle(box);
         }
         ApplyEffects(p, t);
         if (_scaleHandle is not null && (_selected is not { } sid || active.All(a => a.Id != sid))) { Overlay.Children.Remove(_scaleHandle); _scaleHandle = null; }
@@ -561,7 +561,7 @@ public partial class AdvancedEditor
     private Border? _scaleHandle;
     private Guid? _scalingId; private double _scaleStart, _scaleStartDistance;
 
-    private void PlaceScaleHandle(TimelineItem it, Border box)
+    private void PlaceScaleHandle(Border box)
     {
         if (_scaleHandle is null)
         {
