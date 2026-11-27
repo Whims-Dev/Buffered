@@ -300,4 +300,14 @@ Project Base() => Project.Empty((TrackKind.Video, "V1"), (TrackKind.Video, "V2")
   var over = pj.SetProps(v.Id, o => o with { Speed = 500 }); Check(Near(over.Find(v.Id)!.Props.Speed, Effects.MaxSpeed), "faster than the limit is held at the limit");
   var slow = pj.SetProps(v.Id, o => o with { Speed = 0.01 }); Check(Near(slow.Find(v.Id)!.Props.Speed, Effects.MinSpeed), "slower than the limit is held at the limit"); }
 
+// The clip list is updated in place
+{ string[] Mk(params string[] x) => x; var a = "a"; var b = "b"; var c = "c"; var d = "d";
+  var shown = new System.Collections.ObjectModel.ObservableCollection<string> { a, b, c };
+  int events = 0; shown.CollectionChanged += (_, _) => events++;
+  Check(Buffered.UI.ListSync.SyncTo(shown, new[] { a, b, c }) == 0 && events == 0, "a list that already matches is left alone");
+  Buffered.UI.ListSync.SyncTo(shown, new[] { d, a, b, c }); Check(shown.SequenceEqual(new[] { d, a, b, c }) && events == 1, "a new clip at the top is one insert, the rest untouched");
+  events = 0; Buffered.UI.ListSync.SyncTo(shown, new[] { d, a, c }); Check(shown.SequenceEqual(new[] { d, a, c }) && events == 1, "a deleted clip is one removal");
+  Buffered.UI.ListSync.SyncTo(shown, new[] { c, a, d }); Check(shown.SequenceEqual(new[] { c, a, d }), "a new order is reached by moves");
+  Buffered.UI.ListSync.SyncTo(shown, Array.Empty<string>()); Check(shown.Count == 0, "and it can be emptied"); }
+
 Console.WriteLine(fails == 0 ? "all passed" : $"{fails} FAILED"); return fails;

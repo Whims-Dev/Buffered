@@ -71,11 +71,16 @@ public partial class MainWindow
         SelectionChanged();
     }
 
+    private string _filterKey = "";
+
     private void RebuildFilters()
     {
-        FilterPanel.Children.Clear();
         var labels = new[] { "All" }.Concat(_allClips.Select(c => c.Label).Distinct().OrderBy(l => l)).ToList();
         if (!labels.Contains(_filter)) _filter = "All";
+        string key = string.Join("|", labels) + "#" + _filter;
+        if (key == _filterKey) return;   // the same games as last time: the buttons are already right
+        _filterKey = key;
+        FilterPanel.Children.Clear();
         foreach (var l in labels)
         {
             var b = new ToggleButton { Content = l, Style = (Style)FindResource("Pill"), IsChecked = l == _filter, Tag = l };
@@ -135,7 +140,7 @@ public partial class MainWindow
 
         var groups = BuildGroups(shown);
         _shown = groups.SelectMany(g => g.Clips).ToList();   // the order on screen, so the keyboard and selection follow it
-        GroupList.ItemsSource = groups;
+        ShowGroups(groups);
 
         long total = _allClips.Sum(c => c.Size);
         ClipMeta.Text = _allClips.Count == 0 ? "" : $"{_allClips.Count} clip{(_allClips.Count == 1 ? "" : "s")} · {ClipItem.SizeText(total)}";
@@ -150,6 +155,22 @@ public partial class MainWindow
             : _view == "fav" && q.Length == 0 ? "Star a clip to keep it here and protect it from delete."
             : _view.StartsWith("dir:") && q.Length == 0 ? "Drag clips onto the folder, or use Move to."
             : "Try a different search or filter.";
+    }
+
+    // the headings and clips on screen: updated in place, so only new clips get new cards (a full rebuild of every card took up to 0.9 s, by window.log)
+    private readonly System.Collections.ObjectModel.ObservableCollection<ClipGroupView> _groupViews = new();
+
+    private void ShowGroups(List<ClipGroup> groups)
+    {
+        var views = new List<ClipGroupView>();
+        foreach (var g in groups)
+        {
+            var v = _groupViews.FirstOrDefault(x => x.Header == g.Header && !views.Contains(x)) ?? new ClipGroupView(g.Header);
+            ListSync.SyncTo(v.Clips, g.Clips);
+            views.Add(v);
+        }
+        ListSync.SyncTo(_groupViews, views);
+        if (!ReferenceEquals(GroupList.ItemsSource, _groupViews)) GroupList.ItemsSource = _groupViews;
     }
 
     private void WatchFolder()

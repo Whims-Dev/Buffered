@@ -8,6 +8,16 @@ namespace Buffered.UI;
 /// <summary>A day's worth of clips, shown under a heading such as "Today".</summary>
 public sealed record ClipGroup(string Header, IReadOnlyList<ClipItem> Clips);
 
+/// <summary>A heading and its clips, as shown in the library (kept and updated in place; see <see cref="ListSync"/>).</summary>
+public sealed class ClipGroupView : INotifyPropertyChanged
+{
+    // nothing here changes after it is made, but WPF holds on to objects it binds to that do not say so (a known leak), so it says so
+    public event PropertyChangedEventHandler? PropertyChanged { add { } remove { } }
+    public ClipGroupView(string header) => Header = header;
+    public string Header { get; }
+    public System.Collections.ObjectModel.ObservableCollection<ClipItem> Clips { get; } = new();
+}
+
 public sealed class ClipItem : INotifyPropertyChanged
 {
     public string Path { get; }
