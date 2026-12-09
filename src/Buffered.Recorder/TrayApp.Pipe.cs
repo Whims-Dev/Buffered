@@ -64,9 +64,7 @@ sealed partial class TrayApp
 
     private string SaveFromPipe()
     {
-        if (_saving) return "error: a save is already in progress";
-        _saving = true;
-        try { return DoSave(() => { if (_settings.SaveSound) Sounds.PlaySaved(); })!; } finally { _saving = false; }
+        return SaveOnce(null) ?? "error: a save is already in progress";
     }
 
     private string ReloadFromPipe() { RelaunchSoon(_stopped); return "ok"; }

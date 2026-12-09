@@ -105,25 +105,41 @@ sealed partial class TrayApp
         return e.SaveClip(label, lastSeconds, onCaptured);
     }
 
+    /// <summary>
+    /// Saves a clip and returns its path, or null if another save is still copying the buffer out of memory (then this press is ignored).
+    /// The sound plays the moment the clip's contents are captured (a fraction of a second after the key press), not after the file is
+    /// finished, and after the capture so it can't end up in the clip. From then on the next save can start.
+    /// </summary>
+    private string? SaveOnce(double? lastSeconds)
+    {
+        if (Interlocked.Exchange(ref _capturing, 1) == 1) return null;
+        bool released = false;
+        void Release() { if (!released) { released = true; Volatile.Write(ref _capturing, 0); } }
+        try
+        {
+            return DoSave(() =>
+            {
+                Release();   // the next save may start now, while this one makes its file
+                if (_settings.SaveSound) Sounds.PlaySaved();
+            }, lastSeconds);
+        }
+        finally { Release(); }   // a save that failed before it captured anything
+    }
+
     private void SaveClip(double? lastSeconds = null)
     {
-        if (_saving) return;
-        _saving = true;
+        if (Volatile.Read(ref _capturing) == 1) return;
         Task.Run(() =>
         {
             try
             {
-                // The sound plays the moment the clip's contents are captured (a fraction of a second after the key press),
-                // not after the file is finished, and after the capture so it can't end up in the clip.
-                DoSave(() => { if (_settings.SaveSound) Sounds.PlaySaved(); }, lastSeconds);
-                Flash(_iconSaved);
+                if (SaveOnce(lastSeconds) is not null) Flash(_iconSaved);
             }
             catch
             {
                 if (_settings.SaveSound) Sounds.PlayFailed();
                 Flash(_iconFailed);
             }
-            finally { _saving = false; }
         });
     }
 

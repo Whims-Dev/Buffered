@@ -16,7 +16,9 @@ sealed partial class TrayApp : ApplicationContext
     private string? _error;
     private bool _keyDown, _pauseKeyDown, _stopKeyDown;
     private readonly HashSet<ClipKey> _clipKeysDown = new();
-    private volatile bool _saving;
+    /// <summary>1 while a save is copying the buffer out of memory (a fraction of a second). Only that part is one at a time: the rest of a save
+    /// (making the file and copying it to the clips folder, which can take a while on a slow drive) runs alongside the next save.</summary>
+    private int _capturing;
     private int _ticks;
     private string? _lastApp;
     private volatile bool _quit;
