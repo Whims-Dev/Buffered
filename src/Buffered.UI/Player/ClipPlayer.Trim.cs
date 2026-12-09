@@ -112,7 +112,7 @@ public partial class ClipPlayer
         if (MethodHint is null) return;
         MethodHint.Text = FastRadio.IsChecked == true
             ? "Copies the video as it is, so it's instant and lossless, but the start can be up to 2 seconds early."
-            : "Re-encodes the video on your GPU so the cut is on the exact frame. Audio is copied untouched.";
+            : "Re-encodes the video on your GPU so the cut is on the exact frame. If you only cut the end, it's copied instead: instant and lossless.";
     }
 
     private void Reset_Click(object sender, RoutedEventArgs e)
@@ -172,10 +172,13 @@ public partial class ClipPlayer
     private async void Replace_Click(object sender, RoutedEventArgs e)
     {
         if (_clip is null || !HasChanges) return;
+        bool bin = RecycleBin.Covers(_clip.Path);
         if (Dialogs is not null)
         {
             bool yes = await Dialogs.ConfirmAsync("Replace the original with the edited clip?",
-                "The original goes to the Recycle Bin, so you can get it back from there.", "Replace original");
+                bin ? "The original goes to the Recycle Bin, so you can get it back from there."
+                    : "This clip is on a drive without a Recycle Bin (a network drive), so the original will be deleted for good. Use Save copy to keep both.",
+                "Replace original", danger: !bin);
             if (!yes) return;
         }
 
@@ -229,7 +232,7 @@ public partial class ClipPlayer
         Media.Unblock(new[] { original, ClipNames.StemsPath(original) });
         FileReplaced?.Invoke(original);
         Open(new ClipItem(original));
-        Dialogs?.Toast("Original replaced", "The original is in the Recycle Bin");
+        Dialogs?.Toast("Original replaced", bin ? "The original is in the Recycle Bin" : "The original was deleted");
     }
 
     private static void TryDelete(string path) { try { if (File.Exists(path)) File.Delete(path); } catch { } }

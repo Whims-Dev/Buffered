@@ -27,14 +27,26 @@ internal static class Trimmer
         bool hasStems = stems is not null && File.Exists(stems);
         bool remix = hasStems && edit is not null;
         string? stemsOut = hasStems ? ClipNames.StemsPath(output) : null;
+
+        // A cut that keeps the start needs no re-encoding even in Precise mode: the video is copied from its first frame and stops at the
+        // exact frame of the end (recorded clips have no B-frames, so copying ends on the frame asked for). Much faster, and lossless.
+        if (start <= 0.05) { start = 0; fast = true; }
         double length = end - start;
 
-        // Written under a hidden temporary name and renamed when complete, so the clip list never shows a half-written file.
-        string partial = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(output))!, "." + Path.GetFileNameWithoutExtension(output) + ".partial.mp4");
+        // Everything is built in the local work folder and only the finished files are copied to the clips folder. The clips folder can be
+        // a network drive or a slow disk, and an MP4 with +faststart is written twice (ffmpeg rewrites the whole file to put the index in
+        // front), so building it there would send the clip over the network about three times instead of once.
+        string work = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Buffered", "tmp");
+        Directory.CreateDirectory(work);
+        string id = Guid.NewGuid().ToString("N");
+        string partial = Path.Combine(work, $".trim_{id}.mp4");
+        string? stemsWork = hasStems ? Path.Combine(work, $".trim_{id}.stems.mka") : null;
+        // Copied to the clips folder under a hidden temporary name and renamed when complete, so the clip list never shows a half-written file.
+        string landing = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(output))!, "." + Path.GetFileNameWithoutExtension(output) + ".partial.mp4");
 
         // A leftover from an earlier attempt that did not finish can still be there, and it is hidden: Windows refuses to write over a hidden file ("permission denied"),
         // so anything that is going to be written is cleared away first.
-        ForceDelete(partial); if (stemsOut is not null) ForceDelete(stemsOut);
+        ForceDelete(landing); if (stemsOut is not null) ForceDelete(stemsOut);
 
         bool fastCut = fast;
         List<string> Build(string[] video)
@@ -86,38 +98,55 @@ internal static class Trimmer
                     a.AddRange(new[] { "-vn", "-c:a", "aac", "-b:a", "128k" });
                     for (int i = 0; i < n; i++)
                         a.AddRange(new[] { $"-metadata:s:a:{i}", $"title={edit.Names[i]}", $"-metadata:s:a:{i}", $"handler_name={edit.Names[i]}", $"-metadata:s:a:{i}", $"inmix={(edit.InMix[i] ? 1 : 0)}" });
-                    a.AddRange(new[] { "-f", "matroska", stemsOut! });
+                    a.AddRange(new[] { "-f", "matroska", stemsWork! });
                 }
                 else
-                    a.AddRange(new[] { "-map", "1:a", "-vn", "-c:a", "copy", "-f", "matroska", stemsOut! });
+                    a.AddRange(new[] { "-map", "1:a", "-vn", "-c:a", "copy", "-f", "matroska", stemsWork! });
             }
             return a;
         }
 
         string[] copy = { "-c:v", "copy", "-avoid_negative_ts", "make_zero" };
-        string[] gpu = new[] { "-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "19", "-b:v", "0", "-g", "120", "-bf", "0" }.Concat(Colors).ToArray();
+        // p3 instead of p5: measured on a 60-second 720p60 clip, 3.7 s instead of 6.0 s, at the same size and almost the same quality (SSIM 0.9957 against 0.9967).
+        string[] gpu = new[] { "-c:v", "h264_nvenc", "-preset", "p3", "-rc", "vbr", "-cq", "19", "-b:v", "0", "-g", "120", "-bf", "0" }.Concat(Colors).ToArray();
         string[] cpu = new[] { "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-g", "120" }.Concat(Colors).ToArray();
 
-        // Precise tries the GPU encoder first and falls back to the CPU if it isn't there or refuses.
+        // Precise tries the GPU encoder first and falls back to the CPU if it isn't there or refuses. Once the GPU encoder has refused,
+        // later trims go straight to the CPU instead of trying it again first.
         (bool Ok, string Error) result = (false, "");
-        foreach (var video in fast ? new[] { copy } : new[] { gpu, cpu })
+        foreach (var video in fast ? new[] { copy } : _gpuRefused ? new[] { cpu } : new[] { gpu, cpu })
         {
             result = await Ffmpeg(Build(video));
             if (result.Ok) break;
+            if (video == gpu) _gpuRefused = true;
         }
 
+        void Clean() { ForceDelete(partial); if (stemsWork is not null) ForceDelete(stemsWork); ForceDelete(landing); }
         if (!result.Ok)
         {
-            ForceDelete(partial); ForceDelete(output); if (stemsOut is not null) ForceDelete(stemsOut);
+            Clean(); ForceDelete(output); if (stemsOut is not null) ForceDelete(stemsOut);
             return result;
         }
-        if (stemsOut is not null) { try { File.SetAttributes(stemsOut, FileAttributes.Hidden); } catch { } }
-        try { File.Move(partial, output, overwrite: true); } // now the clip appears, complete
-        catch (Exception ex) { TryDelete(partial); return (false, ex.Message); }
+        try
+        {
+            // The companion file first, so the clip never appears without it. Moves within one drive are instant; to another drive they copy once.
+            if (stemsWork is not null && stemsOut is not null)
+            {
+                await Task.Run(() => File.Move(stemsWork, stemsOut, overwrite: true));
+                try { File.SetAttributes(stemsOut, FileAttributes.Hidden); } catch { }
+            }
+            await Task.Run(() => File.Move(partial, landing, overwrite: true));
+            File.Move(landing, output, overwrite: true);   // now the clip appears, complete
+        }
+        catch (Exception ex)
+        {
+            Clean(); if (stemsOut is not null) ForceDelete(stemsOut);
+            return (false, ex.Message);
+        }
         return result;
     }
 
-    private static void TryDelete(string path) { try { if (File.Exists(path)) File.Delete(path); } catch { } }
+    private static bool _gpuRefused;
 
     /// <summary>Deletes a file even if it is hidden or read-only.</summary>
     internal static void ForceDelete(string path)
