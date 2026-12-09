@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Vortice.Direct3D11;
+using Vortice.Mathematics;
 using Windows.Graphics.Capture;
 using Windows.Graphics.DirectX;
 using Windows.Graphics.DirectX.Direct3D11;
@@ -8,7 +9,7 @@ using WinRT;
 namespace Buffered;
 
 /// <summary>
-/// Captures the primary monitor with Windows Graphics Capture. Every arriving frame is copied into a
+/// Captures a monitor, or one window, with Windows Graphics Capture (a window without its title bar and borders). Every arriving frame is copied into a
 /// persistent "latest" texture, so the encoder can sample it at a fixed rate independent of the display rate.
 /// </summary>
 internal sealed class ScreenCapture : IDisposable
@@ -35,6 +36,9 @@ internal sealed class ScreenCapture : IDisposable
     public ScreenCapture(Gpu gpu, IntPtr monitor, IntPtr window = default, int targetFps = 0) { _gpu = gpu; _monitor = monitor; _window = window; _targetFps = targetFps; }
 
     private readonly int _targetFps;
+    private int _itemW, _itemH;
+    /// <summary>The part of each captured frame that is kept (a windowed game's picture without its title bar), or null for all of it.</summary>
+    private (int X, int Y, int W, int H)? _crop;
 
     /// <summary>Raised when the captured window or display goes away (for example the game is closed).</summary>
     public event Action? SourceClosed;
@@ -64,8 +68,14 @@ internal sealed class ScreenCapture : IDisposable
         Marshal.Release(devPtr);
         _winrtDevice = winrtDevice;
 
-        Width = _item.Size.Width;
-        Height = _item.Size.Height;
+        _itemW = Width = _item.Size.Width;
+        _itemH = Height = _item.Size.Height;
+        // A game in a window: record only its own picture, without the title bar and borders around it.
+        if (_window != IntPtr.Zero && Native.ClientCrop(_window, _itemW, _itemH) is { } c)
+        {
+            _crop = c;
+            Width = c.W; Height = c.H;
+        }
 
         _pool = Direct3D11CaptureFramePool.CreateFreeThreaded(
             winrtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, _item.Size);
@@ -87,7 +97,7 @@ internal sealed class ScreenCapture : IDisposable
         if (frame is null) return;
 
         var content = frame.ContentSize;
-        if (!_sizeReported && (content.Width != Width || content.Height != Height))
+        if (!_sizeReported && (content.Width != _itemW || content.Height != _itemH))
         {
             _sizeReported = true;
             SizeChanged?.Invoke();
@@ -106,13 +116,20 @@ internal sealed class ScreenCapture : IDisposable
             if (_latest is null)
             {
                 var d = tex.Description;
+                d.Width = (uint)Width; d.Height = (uint)Height;
                 d.BindFlags = BindFlags.ShaderResource | BindFlags.RenderTarget;
                 d.MiscFlags = ResourceOptionFlags.None;
                 d.CPUAccessFlags = CpuAccessFlags.None;
                 d.Usage = ResourceUsage.Default;
                 _latest = _gpu.Device.CreateTexture2D(d);
             }
-            _gpu.Context.CopyResource(_latest, tex);
+            if (_crop is { } c)
+            {
+                var td = tex.Description;   // the pool's surfaces can be larger than the window, never smaller than what was captured
+                if (c.X + c.W <= td.Width && c.Y + c.H <= td.Height)
+                    _gpu.Context.CopySubresourceRegion(_latest, 0, 0, 0, 0, tex, 0, new Box(c.X, c.Y, 0, c.X + c.W, c.Y + c.H, 1));
+            }
+            else _gpu.Context.CopyResource(_latest, tex);
         }
         Interlocked.Increment(ref _frames);
         FirstFrame.Set();
