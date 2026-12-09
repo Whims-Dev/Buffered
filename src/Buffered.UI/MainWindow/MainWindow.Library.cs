@@ -618,31 +618,36 @@ public partial class MainWindow
         var favorites = items.Where(c => c.IsFavorite).ToList();
         var plain = items.Where(c => !c.IsFavorite).ToList();
         List<ClipItem> toDelete;
+        // A network drive (or a USB stick) has no Recycle Bin: what is deleted there is gone for good, so the question says so.
+        bool bin = items.All(c => RecycleBin.Covers(c.Path));
+        string button = bin ? "Move to Recycle Bin" : "Delete for good";
+        string noBin = items.Count == 1 ? " It's on a drive without a Recycle Bin (a network drive), so it can't be restored."
+                                        : " They're on a drive without a Recycle Bin (a network drive), so they can't be restored.";
 
         if (items.Count == 1)
         {
             var c = items[0];
-            bool yes = await Dialogs.ConfirmAsync(c.IsFavorite ? "Delete this favorite?" : "Move this clip to the Recycle Bin?",
-                $"\"{c.Title}\" ({ClipItem.SizeText(c.Size)}, {c.When:MMM d, h:mm tt}) will be moved to the Recycle Bin. You can restore it from there.",
-                "Move to Recycle Bin", danger: true);
+            bool yes = await Dialogs.ConfirmAsync(c.IsFavorite ? "Delete this favorite?" : bin ? "Move this clip to the Recycle Bin?" : "Delete this clip for good?",
+                $"\"{c.Title}\" ({ClipItem.SizeText(c.Size)}, {c.When:MMM d, h:mm tt})" + (bin ? " will be moved to the Recycle Bin. You can restore it from there." : " will be deleted." + noBin),
+                button, danger: true);
             if (!yes) return;
             toDelete = items;
         }
         else if (favorites.Count > 0)
         {
             string they = favorites.Count == 1 ? "is a favorite" : "are favorites";
-            var (ok, withFavorites) = await Dialogs.ConfirmWithOptionAsync($"Move {items.Count} clips to the Recycle Bin?",
-                $"{favorites.Count} of these {they}, so {(favorites.Count == 1 ? "it's" : "they're")} left out unless you choose otherwise. You can restore clips from the Recycle Bin.",
-                "Move to Recycle Bin", "Delete favorites too", danger: true);
+            var (ok, withFavorites) = await Dialogs.ConfirmWithOptionAsync(bin ? $"Move {items.Count} clips to the Recycle Bin?" : $"Delete {items.Count} clips for good?",
+                $"{favorites.Count} of these {they}, so {(favorites.Count == 1 ? "it's" : "they're")} left out unless you choose otherwise." + (bin ? " You can restore clips from the Recycle Bin." : noBin),
+                button, "Delete favorites too", danger: true);
             if (!ok) return;
             toDelete = withFavorites ? items : plain;
             if (toDelete.Count == 0) { Dialogs.Toast("Nothing deleted", "Only favorites were selected."); return; }
         }
         else
         {
-            bool yes = await Dialogs.ConfirmAsync($"Move {items.Count} clips to the Recycle Bin?",
-                $"These {items.Count} clips ({ClipItem.SizeText(items.Sum(c => c.Size))}) will be moved to the Recycle Bin. You can restore them from there.",
-                "Move to Recycle Bin", danger: true);
+            bool yes = await Dialogs.ConfirmAsync(bin ? $"Move {items.Count} clips to the Recycle Bin?" : $"Delete {items.Count} clips for good?",
+                $"These {items.Count} clips ({ClipItem.SizeText(items.Sum(c => c.Size))})" + (bin ? " will be moved to the Recycle Bin. You can restore them from there." : " will be deleted." + noBin),
+                button, danger: true);
             if (!yes) return;
             toDelete = items;
         }
