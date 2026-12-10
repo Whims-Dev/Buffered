@@ -22,6 +22,14 @@ static class Program
             return 0;
         }
 
+        // "BufferedRecorder.exe --probe-black <seconds> <logfile>" logs the readings used to notice a screen capture stuck on black.
+        if (args.Length == 3 && args[0] == "--probe-black")
+        {
+            try { CaptureProbe.RunBlackCheck(int.Parse(args[1]), line => File.AppendAllText(args[2], line + Environment.NewLine)); }
+            catch (Exception ex) { File.AppendAllText(args[2], "FAILED: " + ex + Environment.NewLine); }
+            return 0;
+        }
+
         // "BufferedRecorder.exe --probe-window <hwnd> <seconds> <logfile>" logs how capturing that window behaves.
         if (args.Length == 4 && args[0] == "--probe-window")
         {

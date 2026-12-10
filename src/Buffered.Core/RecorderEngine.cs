@@ -258,6 +258,28 @@ public sealed class RecorderEngine : IDisposable
             for (int i = 0; i < 20 && _following; i++) Thread.Sleep(100);
             if (!_following) break;
             try { Reconcile(); } catch { /* try again next time */ }
+            try { CheckPicture(); } catch { }
+        }
+    }
+
+    private int _blackChecks;
+    private bool _blackReported;
+
+    /// <summary>
+    /// Recording the whole screen: if the recording has shown only black (maybe the cursor) for about 10 seconds while the screen itself is
+    /// not black, Windows' screen capture is stuck (it happens when the recorder starts while the screen is waking up), so restart it.
+    /// Only checked for the whole screen: a game window can be covered by other windows, so the screen is no measure of it.
+    /// </summary>
+    private void CheckPicture()
+    {
+        if (_blackReported || SourceKey != "monitor" || _cap is not { } cap || Monitor is not { } mon) return;
+        bool stuck = cap.DarkShare() >= 0.97
+            && Native.ScreenLitShare(mon.Handle, ScreenCapture.ProbeCols, ScreenCapture.ProbeRows) >= 0.3;
+        _blackChecks = stuck ? _blackChecks + 1 : 0;
+        if (_blackChecks >= 5)
+        {
+            _blackReported = true;
+            NeedsRestart?.Invoke("the screen recording was black while the screen was not");
         }
     }
 

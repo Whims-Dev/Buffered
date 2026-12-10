@@ -22,4 +22,24 @@ public static class CaptureProbe
             last = n;
         }
     }
+
+    /// <summary>Diagnostics: records the main monitor for a while and logs, each second, how black the capture is and how lit the screen itself is
+    /// (the two readings the recorder uses to notice a capture stuck on black).</summary>
+    public static void RunBlackCheck(int seconds, Action<string> log)
+    {
+        var mon = Monitors.Resolve(null);
+        using var gpu = new Gpu();
+        using var cap = new ScreenCapture(gpu, mon.Handle);
+        cap.Start();
+        if (!cap.FirstFrame.Wait(5000)) { log("no frames"); return; }
+        for (int s = 1; s <= seconds; s++)
+        {
+            Thread.Sleep(1000);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var dark = cap.DarkShare();
+            long darkMs = sw.ElapsedMilliseconds; sw.Restart();
+            var lit = Native.ScreenLitShare(mon.Handle, ScreenCapture.ProbeCols, ScreenCapture.ProbeRows);
+            log($"t={s,2}s  {mon.DeviceName} {cap.Width}x{cap.Height}  capture dark={dark:P0} ({darkMs} ms)  screen lit={lit:P0} ({sw.ElapsedMilliseconds} ms)  frames={cap.FramesReceived}");
+        }
+    }
 }

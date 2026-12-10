@@ -85,6 +85,59 @@ internal static class Native
         return (x, y, w, h);
     }
 
+    [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
+    [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+    [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int w, int h);
+    [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+    [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr obj);
+    [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr hdc);
+    [DllImport("gdi32.dll")] public static extern int SetStretchBltMode(IntPtr hdc, int mode);
+    [DllImport("gdi32.dll")] public static extern bool StretchBlt(IntPtr dst, int dx, int dy, int dw, int dh, IntPtr src, int sx, int sy, int sw, int sh, uint rop);
+    [DllImport("gdi32.dll")] public static extern uint GetPixel(IntPtr hdc, int x, int y);
+    private const int COLORONCOLOR = 3;
+    private const uint SRCCOPY = 0x00CC0020;
+
+    /// <summary>
+    /// What share of a cols x rows grid of points on the monitor shows something other than (near) black, as Windows draws the screen
+    /// (the old GDI way, which does not depend on Windows Graphics Capture). Null if the screen can't be read (for example while it is locked).
+    /// </summary>
+    public static double? ScreenLitShare(IntPtr monitor, int cols, int rows)
+    {
+        var mi = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
+        if (!GetMonitorInfo(monitor, ref mi)) return null;
+        var r = mi.rcMonitor;
+        int w = r.Right - r.Left, h = r.Bottom - r.Top;
+        if (w <= 0 || h <= 0) return null;
+
+        IntPtr screen = GetDC(IntPtr.Zero);
+        if (screen == IntPtr.Zero) return null;
+        IntPtr mem = CreateCompatibleDC(screen), bmp = CreateCompatibleBitmap(screen, cols, rows), old = IntPtr.Zero;
+        try
+        {
+            if (mem == IntPtr.Zero || bmp == IntPtr.Zero) return null;
+            old = SelectObject(mem, bmp);
+            SetStretchBltMode(mem, COLORONCOLOR);   // picks single pixels (one per grid point) instead of averaging the whole screen
+            if (!StretchBlt(mem, 0, 0, cols, rows, screen, r.Left, r.Top, w, h, SRCCOPY)) return null;
+            int lit = 0;
+            for (int y = 0; y < rows; y++)
+                for (int x = 0; x < cols; x++)
+                {
+                    uint p = GetPixel(mem, x, y);
+                    if (p == 0xFFFFFFFF) return null;
+                    if ((p & 0xFF) + ((p >> 8) & 0xFF) + ((p >> 16) & 0xFF) >= 48) lit++;
+                }
+            return lit / (double)(cols * rows);
+        }
+        finally
+        {
+            if (old != IntPtr.Zero) SelectObject(mem, old);
+            if (bmp != IntPtr.Zero) DeleteObject(bmp);
+            if (mem != IntPtr.Zero) DeleteDC(mem);
+            ReleaseDC(IntPtr.Zero, screen);
+        }
+    }
+
     public static readonly Guid IID_IGraphicsCaptureItem = new("79C3F95B-31F7-4EC2-A464-632EF5D30760");
     public static readonly Guid IID_ID3D11Texture2D = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
     public static readonly Guid IID_IGraphicsCaptureItemInterop = new("3628E81B-3CAC-4C60-B7F4-23CE0E0C3356");

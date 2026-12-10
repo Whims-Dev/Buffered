@@ -135,10 +135,54 @@ internal sealed class ScreenCapture : IDisposable
         FirstFrame.Set();
     }
 
+    public const int ProbeCols = 16, ProbeRows = 9;
+    private ID3D11Texture2D? _probe;
+
+    /// <summary>
+    /// What share of a grid of points in the newest captured frame is (near) black, or null before the first frame.
+    /// After the screen wakes up, Windows Graphics Capture can keep delivering frames that are black except for the cursor; this lets that be noticed.
+    /// </summary>
+    public double? DarkShare()
+    {
+        lock (_gpu.Lock)
+        {
+            if (_latest is null) return null;
+            _probe ??= _gpu.Device.CreateTexture2D(new Texture2DDescription
+            {
+                Width = ProbeCols, Height = ProbeRows, MipLevels = 1, ArraySize = 1,
+                Format = _latest.Description.Format, SampleDescription = new Vortice.DXGI.SampleDescription(1, 0),
+                Usage = ResourceUsage.Staging, CPUAccessFlags = CpuAccessFlags.Read,
+            });
+            for (int r = 0; r < ProbeRows; r++)
+                for (int c = 0; c < ProbeCols; c++)
+                {
+                    int x = (int)((c + 0.5) * Width / ProbeCols), y = (int)((r + 0.5) * Height / ProbeRows);
+                    _gpu.Context.CopySubresourceRegion(_probe, 0, (uint)c, (uint)r, 0, _latest, 0, new Box(x, y, 0, x + 1, y + 1, 1));
+                }
+            var map = _gpu.Context.Map(_probe, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);
+            try
+            {
+                int dark = 0;
+                for (int r = 0; r < ProbeRows; r++)
+                {
+                    IntPtr row = map.DataPointer + (nint)(r * map.RowPitch);
+                    for (int c = 0; c < ProbeCols; c++)
+                    {
+                        int b = Marshal.ReadByte(row, c * 4), g = Marshal.ReadByte(row, c * 4 + 1), red = Marshal.ReadByte(row, c * 4 + 2);
+                        if (b + g + red < 24) dark++;
+                    }
+                }
+                return dark / (double)(ProbeCols * ProbeRows);
+            }
+            finally { _gpu.Context.Unmap(_probe, 0); }
+        }
+    }
+
     public void Dispose()
     {
         _session?.Dispose();
         if (_pool is not null) { _pool.FrameArrived -= OnFrame; _pool.Dispose(); }
+        lock (_gpu.Lock) { _probe?.Dispose(); _probe = null; }
         _latest?.Dispose();
         // This wrapper holds its own reference to the D3D11 device; close it or the device never goes away.
         try { _winrtDevice?.Dispose(); } catch { }
