@@ -5,7 +5,7 @@ int fails = 0; void Check(bool ok, string what) { Console.WriteLine((ok ? "pass 
 var o = new ExportOptions(1280, 720, 30, 25, 21, false);
 TimelineItem V(double start, double srcIn, double srcOut, string path, ItemProps? pr = null) => new(Guid.NewGuid(), ItemKind.Video, path, srcIn, srcOut, start, pr ?? new ItemProps());
 var p0 = Project.Empty((TrackKind.Text, "T"), (TrackKind.Video, "V"), (TrackKind.Audio, "A"));
-string clip = @"E:\Cloud Upload\Clips\VALORANT\VALORANT_2026-11-15_03-58-03.mp4";
+string clip = @"D:\Clips\VALORANT\VALORANT_2026-11-15_03-58-03.mp4";
 var v1 = V(0, 0, 3, clip, new ItemProps(FadeIn: 0.5, Opacity: 0.9)); var v2 = V(4, 3, 7, clip, new ItemProps(Scale: 1.8, PosX: 0.3, PosY: 0.6));
 var snd = new TimelineItem(Guid.NewGuid(), ItemKind.Audio, "pcm", 0, 3, 0, new ItemProps(Volume: 0.5, FadeIn: 1), null, "s");
 var txt = new TimelineItem(Guid.NewGuid(), ItemKind.Text, "", 0, 2, 1, new ItemProps(Text: "Hi"));
@@ -170,5 +170,28 @@ if (haveFfmpeg && File.Exists(clip))
 }
 
 else Console.WriteLine("skip  (no ffmpeg or sample clip here: the run test was not done)");
+
+{
+    // a wide clip in a tall (Shorts) video, with a blurred background around it, panned to the left with a fade in
+    var to = new ExportOptions(1080, 1920, 30, 25, 21, false);
+    var bv = V(0, 0, 2, clip, new ItemProps(Backdrop: true, Scale: 1.5, PosX: 0.7, FadeIn: 0.5));
+    var bp = Project.Empty((TrackKind.Video, "V")).Add(0, bv)!;
+    var bplan = ExportGraph.Build(bp, to, _ => null, _ => null);
+    Check(bplan.FilterGraph.Contains("split[m") && bplan.FilterGraph.Contains("force_original_aspect_ratio=increase") && ExportGraph.ExtraFiltersFor(bp).Contains("split"), "a blurred background is a covering copy under the picture, and says it needs split");
+    Check(!ExportGraph.Build(Project.Empty((TrackKind.Video, "V")).Add(0, V(0, 0, 2, clip))!, to, _ => null, _ => null).FilterGraph.Contains("split"), "a clip without one has no copy");
+    Check(ExportGraph.LengthNote(45).Contains("fine") && ExportGraph.LengthNote(90).Contains("up to 3 minutes") && ExportGraph.LengthNote(200).Contains("over 3 minutes"), "the length note for Shorts says what each length means");
+    if (haveFfmpeg && File.Exists(clip))
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "bf-export-test"); Directory.CreateDirectory(dir);
+        string outb = Path.Combine(dir, "backdrop.mp4");
+        // the slim ffmpeg that ships with Buffered when it is set (it has only the filters Buffered asks for), otherwise the one on PATH
+        string exe = Environment.GetEnvironmentVariable("BUFFERED_FFMPEG") ?? "ffmpeg";
+        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true }; foreach (var a in ExportGraph.Arguments(bplan, to, outb, false)) psi.ArgumentList.Add(a);
+        using var pb = Process.Start(psi)!; var berr = pb.StandardError.ReadToEndAsync(); pb.StandardOutput.ReadToEnd(); pb.WaitForExit();
+        if (pb.ExitCode != 0) Console.WriteLine(berr.Result.Trim());
+        Check(pb.ExitCode == 0 && File.Exists(outb), $"ffmpeg ({exe}) makes the tall video with a blurred background");
+        var fr = new ProcessStartInfo("ffmpeg") { UseShellExecute = false, CreateNoWindow = true }; foreach (var a in new[] { "-y", "-loglevel", "error", "-ss", "1.5", "-i", outb, "-frames:v", "1", "-vf", "scale=360:-2", Path.Combine(dir, "backdrop.png") }) fr.ArgumentList.Add(a); Process.Start(fr)!.WaitForExit();
+    }
+}
 
 Console.WriteLine(fails == 0 ? "all passed" : $"{fails} FAILED"); return fails;

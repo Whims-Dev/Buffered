@@ -613,7 +613,10 @@ public partial class AdvancedEditor
         }
         if (_layerId is not { } id || e.LeftButton != MouseButtonState.Pressed) return;
         var pos = e.GetPosition(Overlay);
-        double nx = Math.Clamp(_layerStart.X + (pos.X - _layerFrom.X) / Stage.Width, 0, 1), ny = Math.Clamp(_layerStart.Y + (pos.Y - _layerFrom.Y) / Stage.Height, 0, 1);
+        // text and pictures stay inside the frame; a zoomed-in video's middle may need to go past the edge to show its own edge
+        bool video = _h.Current.Find(id)?.Kind == ItemKind.Video;
+        double nx = _layerStart.X + (pos.X - _layerFrom.X) / Stage.Width, ny = _layerStart.Y + (pos.Y - _layerFrom.Y) / Stage.Height;
+        nx = video ? ItemProps.Limit(KeyProp.PosX, nx) : Math.Clamp(nx, 0, 1); ny = video ? ItemProps.Limit(KeyProp.PosY, ny) : Math.Clamp(ny, 0, 1);
         _h.Apply(WithValue(WithValue(_h.Current, id, KeyProp.PosX, nx), id, KeyProp.PosY, ny), "place:" + id + (_h.Current.Find(id)!.Props.HasKeys(KeyProp.PosX) || _h.Current.Find(id)!.Props.HasKeys(KeyProp.PosY) ? ":" + Math.Round(_t, 2) : ""));
         Tl.Project = _h.Current;
         UndoButton.IsEnabled = _h.CanUndo; RedoButton.IsEnabled = _h.CanRedo;

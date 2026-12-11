@@ -45,7 +45,7 @@ public partial class AdvancedEditor
             string name = _projectPath is null && _clipKey is not null && _clipKey != BlankKey ? baseName + " (edit)" : baseName;
             string folder = ExportDialog.LastFolder() is { } last && Directory.Exists(last) ? last
                 : Path.GetDirectoryName(_clipKey ?? "") is { Length: > 0 } d && Directory.Exists(d) ? d : Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
-            var choice = ExportDialog.Ask(Window.GetWindow(this), name, folder);
+            var choice = ExportDialog.Ask(Window.GetWindow(this), name, folder, project.Duration, _aspect);
             if (choice is null) return;
             await RunExportAsync(project, choice);
         }
@@ -243,7 +243,9 @@ internal static class ExportDialog
         catch (IOException) { }
     }
 
-    public static ExportChoice? Ask(Window? owner, string suggestedName, string suggestedFolder)
+    private static string RememberedPreset => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Buffered", "export-preset.txt");
+
+    public static ExportChoice? Ask(Window? owner, string suggestedName, string suggestedFolder, double seconds = 0, double aspect = 16.0 / 9)
     {
         var win = new Window { Title = "Export", Owner = owner, WindowStartupLocation = WindowStartupLocation.CenterOwner, Width = 440, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false };
         var stack = new StackPanel { Margin = new Thickness(22) };
@@ -251,6 +253,12 @@ internal static class ExportDialog
         ComboBox Combo(params string[] items) { var c = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 34 }; foreach (var i in items) c.Items.Add(i); c.SelectedIndex = 0; return c; }
 
         stack.Children.Add(new TextBlock { Text = "Export as a video", FontSize = 18, FontWeight = FontWeights.SemiBold });
+        stack.Children.Add(Label("Made for"));
+        var made = Combo("Anywhere (choose the settings below)", "Shorts, TikTok and Reels (tall, 1080 x 1920)");
+        stack.Children.Add(made);
+        var note = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed };
+        stack.Children.Add(note);
+        bool tall = Math.Abs(aspect - 9.0 / 16) < 0.01;
         stack.Children.Add(Label("Size"));
         var size = Combo("1080p (full HD)", "720p", "480p");
         stack.Children.Add(size);
@@ -290,6 +298,24 @@ internal static class ExportDialog
 
         ExportChoice? result = null;
         var go = new Button { Content = "Export", Height = 36, MinWidth = 96, Margin = new Thickness(0, 0, 8, 0), Style = (Style)Application.Current.FindResource("PrimaryButton") };
+
+        // Shorts, TikTok and Reels: full HD, high quality, loudness evened out like the apps play it; the frame rate stays the user's choice
+        void ShowMade()
+        {
+            bool shorts = made.SelectedIndex == 1;
+            size.IsEnabled = quality.IsEnabled = loud.IsEnabled = !shorts;
+            if (shorts) { size.SelectedIndex = 0; quality.SelectedIndex = 0; loud.IsChecked = true; }
+            note.Visibility = shorts ? Visibility.Visible : Visibility.Collapsed;
+            if (!tall) { note.Foreground = Brushes.OrangeRed; note.Opacity = 1; } else { note.ClearValue(TextBlock.ForegroundProperty); note.Opacity = 0.7; }
+            note.Text = !tall
+                ? "This edit isn't tall yet. Close this, choose \"9:16 tall (phone)\" above the preview, then use \"Fill the frame\" or \"Blurred background\" on the clips."
+                : ExportGraph.LengthNote(seconds);
+            go.IsEnabled = !shorts || tall;
+        }
+        made.SelectionChanged += (_, _) => ShowMade();
+        try { if (File.Exists(RememberedPreset) && File.ReadAllText(RememberedPreset).Trim() == "shorts") made.SelectedIndex = 1; }
+        catch (IOException) { }
+        ShowMade();
         var cancel = new Button { Content = "Cancel", Height = 36, MinWidth = 84 };
         go.Click += (_, _) =>
         {
@@ -299,6 +325,7 @@ internal static class ExportDialog
             int[] heights = { 1080, 720, 480 }; int[] cq = { 20, 25, 31 }, crf = { 17, 21, 26 };
             result = new ExportChoice(heights[size.SelectedIndex], fps.SelectedIndex == 0 ? 60 : 30, cq[quality.SelectedIndex], crf[quality.SelectedIndex], file, loud.IsChecked == true);
             Remember(folder.Text.Trim());
+            try { File.WriteAllText(RememberedPreset, made.SelectedIndex == 1 ? "shorts" : "any"); } catch (IOException) { }
             win.DialogResult = true;
         };
         cancel.Click += (_, _) => win.DialogResult = false;

@@ -50,6 +50,7 @@ public partial class AdvancedEditor
             UpdateKeyButtons(it, at);
             FontBox.SelectedItem = it.Props.Font; BoldBtn.IsChecked = it.Props.Bold; ItalicBtn.IsChecked = it.Props.Italic;
             OutlineSlider.Value = it.Props.Outline * 100;
+            BackdropCheck.IsChecked = it.Props.Backdrop;
             if (WordsBox.Text != (it.Props.Text ?? "") && !WordsBox.IsKeyboardFocusWithin) WordsBox.Text = it.Props.Text ?? "";
             ShowPropValues();
         }

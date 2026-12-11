@@ -16,11 +16,26 @@ public static class ExportGraph
     /// <summary>How far a shake moves the picture (a share of the frame) and how much it zooms in to hide the edges, at full strength. The editor's preview uses the same numbers.</summary>
     public const double ShakeSideShare = 0.02, ShakeZoomShare = 0.05;
 
+    /// <summary>How bright the blurred background behind a picture is kept (1 = as bright as the picture), so the picture stands out. The preview uses the same number.</summary>
+    public const double BackdropShade = 0.6;
+
     /// <summary>The filters this command needs; an ffmpeg without them cannot make the export.</summary>
     public static readonly string[] RequiredFilters =
     {
         "color", "overlay", "fade", "colorchannelmixer", "setpts", "fps", "scale", "pad", "format", "atempo", "volume", "afade", "adelay", "amix", "alimiter", "aformat", "aresample", "apad", "tpad", "trim",
     };
+
+    /// <summary>Shorts, Reels and TikTok take tall videos; Shorts and Reels go up to 3 minutes (a longer upload is not shown as a Short).</summary>
+    public const double ShortLimit = 180;
+
+    /// <summary>What the length of a video means for Shorts, Reels and TikTok.</summary>
+    public static string LengthNote(double seconds)
+    {
+        string len = $"{(int)(seconds / 60)}:{(int)(seconds % 60):00}";
+        if (seconds > ShortLimit) return $"It is {len} long: over 3 minutes, so YouTube shows it as a normal video instead of a Short, and Reels stop at 3 minutes. Trim it, or post it as a normal video.";
+        if (seconds > 60) return $"It is {len} long. Shorts and Reels take up to 3 minutes, but most Shorts are under a minute.";
+        return $"It is {len} long: fine for Shorts, TikTok and Reels.";
+    }
 
     public sealed record Plan(List<string> InputArgs, string FilterGraph, bool HasAudio, double Duration);
 
@@ -55,7 +70,20 @@ public static class ExportGraph
                 {
                     inputs.AddRange(new[] { "-ss", N(it.SourceIn), "-t", N(it.SourceOut - it.SourceIn), "-i", it.Source });
                     // the picture of a file is often a little shorter than its sound: its last picture is held until the item ends (and no longer), so the end is never black
-                    graph.Append($"[{index}:v]setpts=(PTS-STARTPTS)/{N(it.Props.Speed)},fps={o.Fps},tpad=stop_mode=clone:stop_duration={N(len)},trim=duration={N(len)},setpts=PTS-STARTPTS,scale={o.Width}:{o.Height}:force_original_aspect_ratio=decrease");
+                    graph.Append($"[{index}:v]setpts=(PTS-STARTPTS)/{N(it.Props.Speed)},fps={o.Fps},tpad=stop_mode=clone:stop_duration={N(len)},trim=duration={N(len)},setpts=PTS-STARTPTS");
+                    if (it.Props.Backdrop)
+                    {
+                        // a blurred, darkened copy that covers the whole frame goes down first, under the picture. The blur is made by shrinking the picture to a
+                        // few dozen pixels and enlarging it again smoothly (Buffered's video tools have no blur filter, and this is also much quicker for a big blur).
+                        string bfade = fades.Length > 0 ? ",format=yuva420p," + fades : "";
+                        graph.Append($",split[m{tag}][k{tag}];");
+                        graph.Append($"[k{tag}]scale={o.Width}:{o.Height}:force_original_aspect_ratio=increase,crop={o.Width}:{o.Height}").Append(BlurBySize(o.Width, o.Height));
+                        graph.Append($",colorchannelmixer=rr={N(BackdropShade)}:gg={N(BackdropShade)}:bb={N(BackdropShade)}{bfade},setpts=PTS+{N(it.Start)}/TB[kb{tag}];");
+                        graph.Append($"[{last}][kb{tag}]overlay=0:0:eof_action=pass:format=auto[k{layer}];");
+                        last = $"k{layer}";
+                        graph.Append($"[m{tag}]scale={o.Width}:{o.Height}:force_original_aspect_ratio=decrease");
+                    }
+                    else graph.Append($",scale={o.Width}:{o.Height}:force_original_aspect_ratio=decrease");
                     graph.Append(CropBy(it.Props));
                     graph.Append(ScaleBy(it, "iw", "ih", 1));                                                           // zoomed in or out; what goes past the frame is cut off by the overlay
                     graph.Append(alpha ? ",format=yuva420p" : "").Append(RotateBy(it)).Append(post).Append($",setpts=PTS+{N(it.Start)}/TB[{tag}];");
@@ -163,6 +191,18 @@ public static class ExportGraph
         return $",scale=w='trunc(iw*({expr})/2)*2':h='trunc(ih*({expr})/2)*2':eval=frame";
     }
 
+    /// <summary>
+    /// A strong, smooth blur from resizing alone: the picture is shrunk to about a sixtieth of its width (averaging), then doubled in size step by step with smooth
+    /// resizing until it is full size again. One big enlargement leaves a visible grid; small steps don't.
+    /// </summary>
+    public static string BlurBySize(int w, int h)
+    {
+        int sw = Math.Max(4, w / 60 / 2 * 2), sh = Math.Max(4, (int)Math.Round(sw * (double)h / w / 2) * 2);
+        var s = new StringBuilder($",scale={sw}:{sh}:flags=area");
+        while (sw * 2 < w) { sw *= 2; sh *= 2; s.Append($",scale={sw}:{sh}:flags=bilinear"); }
+        return s.Append($",scale={w}:{h}:flags=bilinear").ToString();
+    }
+
     /// <summary>Evens out the loudness to what video sites play at (-14 LUFS), so the clip is not much quieter or louder than others.</summary>
     private static string Loud(ExportOptions o) => o.Normalize ? ",loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000" : "";
 
@@ -262,6 +302,7 @@ public static class ExportGraph
         if (picture.Any(i => i.Props.HasKeys(KeyProp.Rotation) || Math.Abs(i.Props.Rotation) > 0.01)) yield return "rotate";
         if (picture.Any(i => i.Kind is ItemKind.Video or ItemKind.Image && i.Props.HasCrop)) yield return "crop";
         if (p.Items.Any(i => i.Kind == ItemKind.Effect && i.Props.Effect == Effects.Shake)) { yield return "split"; yield return "crop"; }
+        if (picture.Any(i => i.Kind == ItemKind.Video && i.Props.Backdrop)) { yield return "split"; yield return "crop"; }
     }
 
     /// <summary>The fade in and fade out of an item on its alpha channel (picture items).</summary>

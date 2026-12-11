@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 
 namespace Buffered.UI;
 
@@ -94,6 +96,7 @@ public partial class AdvancedEditor
         {
             if (_videoPlaying) { try { Video.Pause(); } catch (InvalidOperationException) { } _videoPlaying = false; }
             CancelScrub(); Video.Opacity = 0; EmptyText.Visibility = Visibility.Visible;
+            UpdateBackdrop(null);
             return;
         }
         EmptyText.Visibility = Visibility.Collapsed;
@@ -137,6 +140,53 @@ public partial class AdvancedEditor
         Video.Opacity = Math.Clamp(active.Props.ValueAt(KeyProp.Opacity, into) * env, 0, 1);
         Video.IsMuted = true;   // all sound comes from the sound items, through the mixer
         ApplyVideoTransform(Video, active);
+        UpdateBackdrop(active);
+    }
+
+    private VisualBrush? _backdropBrush;
+
+    /// <summary>The blurred background under a picture that has one: a blurred, darkened copy of the player, covering the whole frame (the export makes the same).</summary>
+    private void UpdateBackdrop(TimelineItem? active)
+    {
+        if (active is null || !active.Props.Backdrop) { BackdropHost.Visibility = Visibility.Collapsed; return; }
+        if (_backdropBrush is null) BackdropPicture.Fill = _backdropBrush = new VisualBrush(Video) { Stretch = Stretch.UniformToFill };
+        if (BackdropPicture.Effect is not BlurEffect blur) BackdropPicture.Effect = blur = new BlurEffect { KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Performance };
+        double radius = Math.Max(8, Stage.Width / 12);
+        blur.Radius = radius;
+        BackdropPicture.Margin = new Thickness(-radius);   // a blur fades out at its edges: make it bigger than the frame so the edges are cut off
+        BackdropShade.Opacity = 1 - ExportGraph.BackdropShade;
+        BackdropHost.Opacity = Video.Opacity;
+        BackdropHost.Visibility = Visibility.Visible;
+    }
+
+    private void Backdrop_Click(object sender, RoutedEventArgs e) =>
+        ApplyToSelection(o => o with { Backdrop = BackdropCheck.IsChecked == true }, "backdrop");
+
+    /// <summary>
+    /// Pressing on a video in the preview selects it and starts dragging it, so the part of a wide picture that shows in a tall frame can be chosen
+    /// (with position keyframes on, each drag sets a keyframe at the playhead, so the frame can follow the action).
+    /// </summary>
+    private void Stage_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.Handled || _h.Current.Tracks.Count == 0) return;
+        var m = e.GetPosition(Overlay);
+        double W = Stage.Width, H = Stage.Height;
+        TimelineItem? hit = null;
+        foreach (var it in _h.Current.Tracks.Where(tr => tr.Kind == TrackKind.Video && !tr.Hidden && !tr.Locked).SelectMany(tr => tr.Items)
+                     .Where(i => i.Kind == ItemKind.Video && _t >= i.Start - 1e-9 && _t < i.End))
+        {
+            // where the picture is: fitted in the frame at its own shape, then sized and moved (the topmost lane is listed first)
+            double at = _t - it.Start;
+            double va = it.Source == _src && Video.NaturalVideoWidth > 0 && Video.NaturalVideoHeight > 0 ? (double)Video.NaturalVideoWidth / Video.NaturalVideoHeight : 16.0 / 9;
+            double pw = va > W / H ? W : H * va, ph = va > W / H ? W / va : H, s = it.Props.ValueAt(KeyProp.Scale, at);
+            double cx = it.Props.ValueAt(KeyProp.PosX, at) * W, cy = it.Props.ValueAt(KeyProp.PosY, at) * H;
+            if (Math.Abs(m.X - cx) <= pw * s / 2 && Math.Abs(m.Y - cy) <= ph * s / 2) { hit = it; break; }
+        }
+        if (hit is null) return;
+        Tl.SetSelection(new[] { hit.Id }); _selected = hit.Id; ShowProps(); RenderOverlay();
+        _layerId = hit.Id; _layerFrom = m; _layerStart = (hit.Props.ValueAt(KeyProp.PosX, _t - hit.Start), hit.Props.ValueAt(KeyProp.PosY, _t - hit.Start));
+        Overlay.CaptureMouse();
+        e.Handled = true;
     }
 
     /// <summary>Puts the picture where the item's Scale and position say (zoomed in, moved, turned), clipped by its crop and the frame.</summary>

@@ -119,7 +119,11 @@
 
             <Border Grid.Column="1" Background="Black" CornerRadius="6" ClipToBounds="True" SizeChanged="Stage_SizeChanged" x:Name="StageHost">
                 <Grid x:Name="Stage" HorizontalAlignment="Center" VerticalAlignment="Center" Width="400" Height="225" ClipToBounds="True">
-                    <Grid x:Name="StageContent" RenderTransformOrigin="0.5,0.5">
+                    <Grid x:Name="StageContent" RenderTransformOrigin="0.5,0.5" Background="Transparent" MouseLeftButtonDown="Stage_MouseDown">
+                    <Grid x:Name="BackdropHost" Visibility="Collapsed" IsHitTestVisible="False" ClipToBounds="True">
+                        <Rectangle x:Name="BackdropPicture"/>
+                        <Rectangle x:Name="BackdropShade" Fill="Black"/>
+                    </Grid>
                     <MediaElement x:Name="Video2" LoadedBehavior="Manual" UnloadedBehavior="Manual" ScrubbingEnabled="True" Stretch="Uniform" IsMuted="True" Opacity="0" MediaOpened="Video2_Opened"/>
                     <MediaElement x:Name="Video" LoadedBehavior="Manual" UnloadedBehavior="Manual" ScrubbingEnabled="True" Stretch="Uniform"
                                   MediaOpened="Video_Opened" MediaFailed="Video_Failed"/>
@@ -215,9 +219,13 @@
                             <Slider x:Name="CropBSlider" Minimum="0" Maximum="90" Margin="0,-2,0,12" ValueChanged="Prop_Changed"/>
                         </StackPanel>
                         <StackPanel x:Name="PlacePanel">
-                            <StackPanel x:Name="FitRow" Orientation="Horizontal" Margin="0,0,0,12">
-                                <Button Content="Fit in the frame" Height="30" Margin="0,0,6,0" Click="FitVideo_Click" ToolTip="Show the whole picture, with bars if its shape differs"/>
-                                <Button Content="Fill the frame" Height="30" Click="FillVideo_Click" ToolTip="Zoom in until the picture covers the whole frame (the edges are cut off)"/>
+                            <StackPanel x:Name="FitRow" Margin="0,0,0,12">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Fit in the frame" Height="30" Margin="0,0,6,0" Click="FitVideo_Click" ToolTip="Show the whole picture, with bars if its shape differs"/>
+                                    <Button Content="Fill the frame" Height="30" Click="FillVideo_Click" ToolTip="Zoom in until the picture covers the whole frame (the edges are cut off)"/>
+                                </StackPanel>
+                                <CheckBox x:Name="BackdropCheck" Content="Blurred background" Margin="0,8,0,0" Click="Backdrop_Click" ToolTip="Fill the bars around the picture with a blurred copy of it (for a wide clip in a tall video)"/>
+                                <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,0" Text="Drag the picture in the preview to choose what stays in the frame. Turn on the position keyframes to follow the action."/>
                             </StackPanel>
                             <TextBlock Text="Effects at the playhead" Margin="0,0,0,6"/>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
