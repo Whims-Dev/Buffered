@@ -50,6 +50,8 @@ public partial class AdvancedEditor
             UpdateKeyButtons(it, at);
             FontBox.SelectedItem = it.Props.Font; BoldBtn.IsChecked = it.Props.Bold; ItalicBtn.IsChecked = it.Props.Italic;
             OutlineSlider.Value = it.Props.Outline * 100;
+            ShadowSlider.Value = it.Props.Shadow * 100;
+            Vis(it.Props.Words is not null, HighlightPanel);
             BackdropCheck.IsChecked = it.Props.Backdrop;
             if (WordsBox.Text != (it.Props.Text ?? "") && !WordsBox.IsKeyboardFocusWithin) WordsBox.Text = it.Props.Text ?? "";
             ShowPropValues();
@@ -86,6 +88,7 @@ public partial class AdvancedEditor
         var animated = KeyPropOf(sender);
         foreach (var id in Tl.Selection.DefaultIfEmpty(primary))   // only the slider that moved is applied, so items that differ in the others keep their own values
         {
+            if (sender == ScaleSlider) { next = ScaleFromMiddle(next, id, ScaleSlider.Value / 100); continue; }   // from the middle of what is seen
             if (animated is { } kp && next.Find(id) is { } target && target.Props.HasKeys(kp))
             {
                 next = next.SetKey(id, kp, _t, kp == KeyProp.Rotation ? ((Slider)sender).Value : ((Slider)sender).Value / 100);   // the property is animated: the slider sets a keyframe here instead
@@ -97,7 +100,6 @@ public partial class AdvancedEditor
                 sender == FadeInSlider ? o with { FadeIn = FadeInSlider.Value, FadeOut = Math.Min(o.FadeOut, Math.Max(0, (next.Find(id)?.Length ?? 0) - FadeInSlider.Value)) } :
                 sender == FadeOutSlider ? o with { FadeOut = FadeOutSlider.Value, FadeIn = Math.Min(o.FadeIn, Math.Max(0, (next.Find(id)?.Length ?? 0) - FadeOutSlider.Value)) } :
                 sender == SizeSlider ? o with { TextSize = SizeSlider.Value / 100 } :
-                sender == ScaleSlider ? o with { Scale = ScaleSlider.Value / 100 } :
                 sender == PosXSlider ? o with { PosX = PosXSlider.Value / 100 } :
                 sender == PosYSlider ? o with { PosY = PosYSlider.Value / 100 } :
                 sender == RotateSlider ? o with { Rotation = RotateSlider.Value } :
@@ -119,6 +121,7 @@ public partial class AdvancedEditor
         _h.Apply(next, "props:" + primary + ":" + ((FrameworkElement)sender).Name);
         Tl.Project = _h.Current; PushLanes();
         UndoButton.IsEnabled = _h.CanUndo; RedoButton.IsEnabled = _h.CanRedo;
+        if (sender == ScaleSlider) ShowProps();   // a cropped picture is moved along
         RenderOverlay(); Sync(false);
     }
 }

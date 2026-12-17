@@ -15,7 +15,8 @@ public partial class AdvancedEditor
     private bool _scrubBusy;                  // a jump is in progress (the cover is up)
     private double _scrubTarget, _scrubStepTarget;
     private readonly DispatcherTimer _scrubTimer = new() { Interval = TimeSpan.FromMilliseconds(55) };
-    private int _scrubPhase;                  // 0: playing briefly after the jump, 1: paused on the picture, waiting for it to be drawn
+    private int _scrubPhase;
+    // _scrubPhase is 0: playing briefly after the jump, 1: paused on the picture, waiting for it to be drawn
 
     private void InitScrub() => _scrubTimer.Tick += (_, _) => ScrubTick();
 
@@ -31,9 +32,9 @@ public partial class AdvancedEditor
         _scrubBusy = true; _scrubStepTarget = _scrubTarget; _scrubPhase = 0;
         if (SeekCover.Visibility != Visibility.Visible && TakePicture() is { } shot)
         {
-            SeekCover.Source = shot; MirrorCover(); SeekCover.Visibility = Visibility.Visible;
+            SeekCover.Source = shot; SeekCover.Visibility = Visibility.Visible;
         }
-        try { Video.Pause(); Video.Position = TimeSpan.FromSeconds(_scrubStepTarget); Video.Play(); _videoPlaying = true; }
+        try { _top.Pause(); _top.Position = TimeSpan.FromSeconds(_scrubStepTarget); _top.Play(); _videoPlaying = true; }
         catch (InvalidOperationException) { }
         _scrubTimer.Interval = TimeSpan.FromMilliseconds(55); _scrubTimer.Stop(); _scrubTimer.Start();
     }
@@ -47,12 +48,12 @@ public partial class AdvancedEditor
             // still being moved: no time to settle exactly, go straight on to the newest place (what it shows now is close enough for the cover)
             if (Math.Abs(_scrubTarget - _scrubStepTarget) > 1e-4)
             {
-                if (TakePicture() is { } now) { SeekCover.Source = now; MirrorCover(); }
+                if (TakePicture() is { } now) { SeekCover.Source = now; }
                 ScrubStep();
                 return;
             }
             // it has had a moment to show the new picture: stop on it, and give it a moment to be drawn
-            try { Video.Pause(); Video.Position = TimeSpan.FromSeconds(_scrubStepTarget); } catch (InvalidOperationException) { }
+            try { _top.Pause(); _top.Position = TimeSpan.FromSeconds(_scrubStepTarget); } catch (InvalidOperationException) { }
             _videoPlaying = false; _scrubPhase = 1;
             _scrubTimer.Interval = TimeSpan.FromMilliseconds(45); _scrubTimer.Start();
             return;
@@ -60,7 +61,7 @@ public partial class AdvancedEditor
         // the player should now show the picture: keep it in the cover for the next step, or take the cover off if that was the last
         if (Math.Abs(_scrubTarget - _scrubStepTarget) > 1e-4)
         {
-            if (TakePicture() is { } shot) { SeekCover.Source = shot; MirrorCover(); }
+            if (TakePicture() is { } shot) { SeekCover.Source = shot; }
             ScrubStep();
         }
         else CancelScrub();
@@ -69,38 +70,34 @@ public partial class AdvancedEditor
     /// <summary>Takes the cover off and forgets any jump in progress.</summary>
     private void CancelScrub()
     {
-        _scrubTimer.Stop(); _scrubBusy = false;
+        _scrubTimer.Stop(); _scrubBusy = false; _openCover = false;
         SeekCover.Visibility = Visibility.Collapsed; SeekCover.Source = null;
     }
 
-    /// <summary>The cover is drawn the way the player is (zoomed, moved, turned, cropped, faded).</summary>
-    private void MirrorCover()
-    {
-        SeekCover.RenderTransformOrigin = Video.RenderTransformOrigin;
-        SeekCover.RenderTransform = Video.RenderTransform;
-        SeekCover.Clip = Video.Clip;
-        SeekCover.Opacity = Video.Opacity;
-    }
-
-    /// <summary>What the player shows right now, as a picture; null if it shows nothing or only black (so a black picture never replaces a good one).</summary>
+    /// <summary>
+    /// The video as it is drawn in the frame right now (cropped, zoomed, moved, turned and faded), as a picture the size of the frame, see-through around the
+    /// video; null if it shows nothing or only black (so a black picture never replaces a good one). The cover shows it over the whole frame as it is, so it
+    /// always lies exactly where the video was.
+    /// </summary>
     private BitmapSource? TakePicture()
     {
         try
         {
-            double w = Video.ActualWidth, h = Video.ActualHeight;
-            if (w < 8 || h < 8) return null;
-            var dpi = VisualTreeHelper.GetDpi(Video);
+            double w = StageContent.ActualWidth, h = StageContent.ActualHeight;
+            if (w < 8 || h < 8 || _top.ActualWidth < 8 || _top.ActualHeight < 8) return null;
+            var dpi = VisualTreeHelper.GetDpi(_top);
             int pw = (int)Math.Ceiling(w * dpi.DpiScaleX), ph = (int)Math.Ceiling(h * dpi.DpiScaleY);
             var rtb = new RenderTargetBitmap(pw, ph, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
             var dv = new DrawingVisual();
-            using (var dc = dv.RenderOpen()) dc.DrawRectangle(new VisualBrush(Video), null, new Rect(0, 0, w, h));   // a brush draws the player's picture without the player's own transform
+            var frame = new VisualBrush(_top) { ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, w, h) };   // in the frame's own space, with the player where it is in it
+            using (var dc = dv.RenderOpen()) dc.DrawRectangle(frame, null, new Rect(0, 0, w, h));
             rtb.Render(dv);
-            // not black: a sample of the pixels has some light in it
+            // not black: a sample of the pixels has some light in it (only where the video is, and however faded it is)
             var px = new byte[pw * ph * 4];
             rtb.CopyPixels(px, pw * 4, 0);
-            long sum = 0; int n = 0;
-            for (int i = 0; i + 3 < px.Length; i += 4 * 97) { sum += px[i] + px[i + 1] + px[i + 2]; n += 3; }
-            if (n == 0 || sum / (double)n < 3) return null;
+            long sum = 0, solid = 0;
+            for (int i = 0; i + 3 < px.Length; i += 4 * 97) { sum += px[i] + px[i + 1] + px[i + 2]; solid += px[i + 3]; }
+            if (solid == 0 || sum * 255.0 / (3 * solid) < 3) return null;
             rtb.Freeze();
             return rtb;
         }

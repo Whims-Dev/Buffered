@@ -270,10 +270,10 @@ public partial class AdvancedEditor
     /// <summary>Runs something once the editor page has really been laid out and shown (a picture cannot be opened before that).</summary>
     private void WhenShown(Action act)
     {
-        if (Video.IsLoaded && Tl.ActualWidth > 100) { Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, act); return; }
+        if (_top.IsLoaded && Tl.ActualWidth > 100) { Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, act); return; }
         RoutedEventHandler? h = null;
-        h = (_, _) => { Video.Loaded -= h; Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, act); };
-        Video.Loaded += h;
+        h = (_, _) => { _top.Loaded -= h; Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, act); };
+        _top.Loaded += h;
     }
 
     /// <summary>

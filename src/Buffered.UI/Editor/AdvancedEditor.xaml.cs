@@ -40,13 +40,16 @@ public partial class AdvancedEditor : UserControl
     public AdvancedEditor()
     {
         InitializeComponent();
+        _top = Video; _low = Video2; Panel.SetZIndex(_top, -1); Panel.SetZIndex(_low, -2); Panel.SetZIndex(BackdropHost, -3);   // the players swap places (see AdvancedEditor.Under.cs): the blurred background stays under both
+        // a player's size follows its picture and the frame; the crop is drawn in that size, so it is worked out again once the size is known
+        foreach (var m in new[] { Video, Video2 }) m.SizeChanged += (_, _) => { if (!_playing && !_deferSync && _hasSession) Sync(false); };
         _timer.Tick += (_, _) => Tick();
         // the player only shows a picture for a new spot after it has run for a moment: after a jump while paused it is started briefly, then held at the spot
         _frameTimer.Tick += (_, _) =>
         {
             _frameTimer.Stop(); _frameTimer.Interval = TimeSpan.FromMilliseconds(130);
             if (_playing || !_videoPlaying) return;
-            try { Video.Pause(); Video.Position = TimeSpan.FromSeconds(_lastExpected); } catch (InvalidOperationException) { }
+            try { _top.Pause(); _top.Position = TimeSpan.FromSeconds(_lastExpected); } catch (InvalidOperationException) { }
             _videoPlaying = false;
         };
         Tl.SeekRequested += t => SetTime(t, true);
@@ -218,8 +221,8 @@ public partial class AdvancedEditor : UserControl
     public void Release()
     {
         _timer.Stop(); _playing = false; _videoPlaying = false; _clock.Reset();
-        try { Video.Stop(); Video.Close(); Video2.Stop(); Video2.Close(); } catch (InvalidOperationException) { }
-        _src = null; _src2 = null; _v2Playing = false; _waiting = false; _seekHold = false; CancelScrub(); _openId++; _savedProject = null; _hasSession = false;
+        try { _top.Stop(); _top.Close(); _low.Stop(); _low.Close(); } catch (InvalidOperationException) { }
+        _src = null; _src2 = null; _v2Playing = false; _v2Preloading = false; _v2Ready = false; _waiting = false; _seekHold = false; _opening = false; CancelScrub(); _openId++; _savedProject = null; _hasSession = false;
         _mixer.Dispose();
         foreach (var f in _pcmFiles) Media.TryDeleteFile(f);
         _pcmFiles.Clear();

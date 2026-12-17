@@ -59,8 +59,13 @@ public partial class AdvancedEditor
         BoxSwatches.Children.Add(Dot(null, () => ApplyToSelection(o => o with { Box = null }, "box")));
         foreach (var hex in new[] { "#000000", "#FFFFFF", "#FF6B6B", "#4D9DFF", "#FFD84D", "#6BCB77" })
             BoxSwatches.Children.Add(Dot(hex, () => ApplyToSelection(o => o with { Box = hex }, "box")));
-        foreach (var f in new[] { "Segoe UI", "Arial", "Arial Black", "Impact", "Comic Sans MS", "Consolas", "Georgia", "Times New Roman", "Trebuchet MS", "Verdana", "Bahnschrift" })
-            FontBox.Items.Add(f);
+        foreach (var f in TextStyles.FontChoices) FontBox.Items.Add(f);
+        LookBox.Items.Add("Choose a look…");
+        foreach (var l in TextStyles.Looks) LookBox.Items.Add(l.Name);
+        LookBox.SelectedIndex = 0;
+        HighlightSwatches.Children.Add(Dot(null, () => ApplyToSelection(o => o with { Highlight = null }, "highlight")));
+        foreach (var hex in new[] { "#FFD84D", "#4DFF7A", "#FF4D4D", "#6FE3FF", "#FF8AD8", "#FFFFFF" })
+            HighlightSwatches.Children.Add(Dot(hex, () => ApplyToSelection(o => o with { Highlight = hex }, "highlight")));
     }
 
     // a round colour button; no colour draws a crossed-out dot ("none")
@@ -81,6 +86,31 @@ public partial class AdvancedEditor
 
     private void Style_Click(object sender, RoutedEventArgs e) =>
         ApplyToSelection(o => o with { Bold = BoldBtn.IsChecked == true, Italic = ItalicBtn.IsChecked == true }, "text style");
+
+    private void Shadow_Changed(object sender, RoutedEventArgs e)
+    {
+        ShadowValue.Text = ShadowSlider.Value < 0.5 ? "none" : $"{ShadowSlider.Value:0}%";
+        if (_uiBusy) return;
+        ApplyToSelection(o => o with { Shadow = ShadowSlider.Value / 100 }, "shadow");
+    }
+
+    /// <summary>Gives a look to the selected text, and to every other text on the same lanes (so a whole lane of captions changes at once). Colours and places stay.</summary>
+    private void Look_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_uiBusy || LookBox.SelectedIndex <= 0) return;
+        var look = TextStyles.Looks[LookBox.SelectedIndex - 1];
+        var p = _h.Current;
+        var lanes = p.Tracks.Where(t => t.Items.Any(i => Tl.Selection.Contains(i.Id) && i.Kind == ItemKind.Text)).ToList();
+        var ids = lanes.SelectMany(t => t.Items).Where(i => i.Kind == ItemKind.Text).Select(i => i.Id).ToList();
+        if (ids.Count == 0) return;
+        // the size follows the look's font (a narrow font is drawn bigger), from the size the text has with the look it had
+        foreach (var id in ids)
+            p = p.SetProps(id, o => TextStyles.Apply(o, look, o.TextSize / (TextStyles.Looks.FirstOrDefault(l => l.Font == o.Font)?.Size ?? 1)));
+        _h.Apply(p);
+        AfterEdit();
+        _uiBusy = true; LookBox.SelectedIndex = 0; _uiBusy = false;
+        StatusText.Text = $"\"{look.Name}\" on {ids.Count} text item{(ids.Count == 1 ? "" : "s")}";
+    }
 
     private void Outline_Changed(object sender, RoutedEventArgs e)
     {
@@ -474,13 +504,19 @@ public partial class AdvancedEditor
 
     private void Stage_SizeChanged(object sender, SizeChangedEventArgs e) => FitStage();
 
+    private const double FrameGap = 10;   // always some surround on every side, so all four edges of the frame can be seen
+
     private void FitStage()
     {
-        double w = StageHost.ActualWidth, h = StageHost.ActualHeight;
+        double w = StageHost.ActualWidth - 2 * FrameGap, h = StageHost.ActualHeight - 2 * FrameGap;
         if (w < 20 || h < 20) return;
         double sw = Math.Min(w, h * _aspect);
         Stage.Width = sw; Stage.Height = sw / _aspect;
+        FrameEdge.Width = Stage.Width + 2; FrameEdge.Height = Stage.Height + 2;   // just outside the picture, so it covers none of it
         RenderOverlay();
+        // the pictures' crop, zoom and position are worked out in the frame's size: work them out again (a crop kept from a wide frame lay
+        // wholly outside a 9:16 one, and the cropped clip vanished)
+        if (!_deferSync && _top is not null) Sync(false);
     }
 
     private readonly Dictionary<string, GifAnimation?> _gifs = new(StringComparer.OrdinalIgnoreCase);
@@ -522,9 +558,9 @@ public partial class AdvancedEditor
             }
             if (it.Kind == ItemKind.Text)
             {
-                if (box.Child is not OutlinedText tb)
-                    box.Child = tb = new OutlinedText { Effect = new DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Opacity = 0.75 } };
+                if (box.Child is not OutlinedText tb) box.Child = tb = new OutlinedText();
                 tb.Apply(it.Props, H * it.Props.ValueAt(KeyProp.TextSize, at) * scale);
+                tb.HighlightWord = Captions.WordAt(it.Props.Words, at);
                 tb.Reveal = it.Props.AnimIn == TextAnimations.Typewriter ? TextAnimations.Revealed(it.Props, at, (it.Props.Text ?? "").Length) : null;
             }
             else
@@ -575,7 +611,30 @@ public partial class AdvancedEditor
         Panel.SetZIndex(_scaleHandle, 10);
     }
 
-    private (double X, double Y) CenterOf(TimelineItem it) => (it.Props.ValueAt(KeyProp.PosX, _t - it.Start) * Stage.Width, it.Props.ValueAt(KeyProp.PosY, _t - it.Start) * Stage.Height);
+    // the middle of what is seen of it (a crop moves that away from the middle of the whole picture)
+    private (double X, double Y) CenterOf(TimelineItem it)
+    {
+        double at = _t - it.Start;
+        var (cx, cy) = CropCentre(it, at);
+        return ((it.Props.ValueAt(KeyProp.PosX, at) + cx) * Stage.Width, (it.Props.ValueAt(KeyProp.PosY, at) + cy) * Stage.Height);
+    }
+
+    /// <summary>
+    /// Sets an item's size, growing or shrinking it from the middle of what is seen: the size is applied around the middle of the whole picture, so a
+    /// cropped one is moved along to keep the part that is left in place. When the size has keyframes and the position has none, the position is left
+    /// alone (moving it would move the item at all the other keyframes too).
+    /// </summary>
+    private Project ScaleFromMiddle(Project p, Guid id, double scale)
+    {
+        if (p.Find(id) is not { } was) return p;
+        double at = _t - was.Start;
+        var next = WithValue(p, id, KeyProp.Scale, scale);
+        if (!was.Props.HasCrop || next.Find(id) is not { } now) return next;
+        if (was.Props.HasKeys(KeyProp.Scale) && !(was.Props.HasKeys(KeyProp.PosX) && was.Props.HasKeys(KeyProp.PosY))) return next;
+        var (bx, by) = CropCentre(was, at); var (ax, ay) = CropCentre(now, at);
+        next = WithValue(next, id, KeyProp.PosX, was.Props.ValueAt(KeyProp.PosX, at) + bx - ax);
+        return WithValue(next, id, KeyProp.PosY, was.Props.ValueAt(KeyProp.PosY, at) + by - ay);
+    }
 
     private void ScaleHandle_Down(object sender, MouseButtonEventArgs e)
     {
@@ -605,26 +664,96 @@ public partial class AdvancedEditor
             var c = CenterOf(sit); var m = e.GetPosition(Overlay);
             double dist = Math.Sqrt((m.X - c.X) * (m.X - c.X) + (m.Y - c.Y) * (m.Y - c.Y));
             double scale = Math.Clamp(_scaleStart * dist / _scaleStartDistance, 0.05, 6);
-            _h.Apply(WithValue(_h.Current, sid, KeyProp.Scale, scale), "scale:" + sid + (_h.Current.Find(sid)!.Props.HasKeys(KeyProp.Scale) ? ":" + Math.Round(_t, 2) : ""));
+            _h.Apply(ScaleFromMiddle(_h.Current, sid, scale), "scale:" + sid + (_h.Current.Find(sid)!.Props.HasKeys(KeyProp.Scale) ? ":" + Math.Round(_t, 2) : ""));
             Tl.Project = _h.Current;
             UndoButton.IsEnabled = _h.CanUndo; RedoButton.IsEnabled = _h.CanRedo;
-            RenderOverlay(); ShowProps();
+            Sync(false); ShowProps();
             return;
         }
-        if (_layerId is not { } id || e.LeftButton != MouseButtonState.Pressed) return;
-        var pos = e.GetPosition(Overlay);
+        if (_layerId is { } id && e.LeftButton == MouseButtonState.Pressed) DragLayerTo(id, e.GetPosition(Overlay));
+    }
+
+    /// <summary>Moves the item being dragged in the preview so it follows the mouse, now at <paramref name="pos"/>.</summary>
+    private void DragLayerTo(Guid id, Point pos)
+    {
         // text and pictures stay inside the frame; a zoomed-in video's middle may need to go past the edge to show its own edge
         bool video = _h.Current.Find(id)?.Kind == ItemKind.Video;
         double nx = _layerStart.X + (pos.X - _layerFrom.X) / Stage.Width, ny = _layerStart.Y + (pos.Y - _layerFrom.Y) / Stage.Height;
         nx = video ? ItemProps.Limit(KeyProp.PosX, nx) : Math.Clamp(nx, 0, 1); ny = video ? ItemProps.Limit(KeyProp.PosY, ny) : Math.Clamp(ny, 0, 1);
+        // the middle of the frame pulls a little (hold Alt to place freely), with a line to show it
+        bool free = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
+        // (a cropped picture snaps by the part that is left, not by the whole picture)
+        var (cx, cy) = _h.Current.Find(id) is { } dragged ? CropCentre(dragged, _t - dragged.Start) : (0, 0);
+        bool snapX = !free && Math.Abs(nx + cx - 0.5) * Stage.Width < 8, snapY = !free && Math.Abs(ny + cy - 0.5) * Stage.Height < 8;
+        if (snapX) nx = 0.5 - cx;
+        if (snapY) ny = 0.5 - cy;
+        ShowGuides(snapX, snapY);
         _h.Apply(WithValue(WithValue(_h.Current, id, KeyProp.PosX, nx), id, KeyProp.PosY, ny), "place:" + id + (_h.Current.Find(id)!.Props.HasKeys(KeyProp.PosX) || _h.Current.Find(id)!.Props.HasKeys(KeyProp.PosY) ? ":" + Math.Round(_t, 2) : ""));
         Tl.Project = _h.Current;
         UndoButton.IsEnabled = _h.CanUndo; RedoButton.IsEnabled = _h.CanRedo;
-        RenderOverlay(); ShowProps();
+        Sync(false); ShowProps();   // Sync, not only RenderOverlay: that one moves text and pictures, but a video is placed by Sync
+    }
+
+    // the lines that show text or a picture is in the middle of the frame while it is dragged
+    private System.Windows.Shapes.Rectangle? _guideX, _guideY;
+
+    private void ShowGuides(bool x, bool y)
+    {
+        System.Windows.Shapes.Rectangle Line() { var r = new System.Windows.Shapes.Rectangle { Fill = new SolidColorBrush(Color.FromArgb(200, 255, 64, 160)), IsHitTestVisible = false }; Panel.SetZIndex(r, 20); Overlay.Children.Add(r); return r; }
+        _guideX ??= Line(); _guideY ??= Line();
+        _guideX.Visibility = x ? Visibility.Visible : Visibility.Collapsed;
+        _guideY.Visibility = y ? Visibility.Visible : Visibility.Collapsed;
+        _guideX.Width = 1; _guideX.Height = Stage.Height; Canvas.SetLeft(_guideX, Stage.Width / 2); Canvas.SetTop(_guideX, 0);
+        _guideY.Width = Stage.Width; _guideY.Height = 1; Canvas.SetLeft(_guideY, 0); Canvas.SetTop(_guideY, Stage.Height / 2);
+    }
+
+    private void Centre_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selected is null || sender is not FrameworkElement { Tag: string which }) return;
+        var p = _h.Current;
+        foreach (var id in Tl.Selection.DefaultIfEmpty(_selected.Value))
+        {
+            if (p.Find(id) is not { Kind: ItemKind.Text or ItemKind.Image or ItemKind.Video } it) continue;
+            var (cx, cy) = CropCentre(it, _t - it.Start);   // a cropped picture is centred by the part that is left
+            if (which.Contains('X')) p = WithValue(p, id, KeyProp.PosX, 0.5 - cx);
+            if (which.Contains('Y')) p = WithValue(p, id, KeyProp.PosY, 0.5 - cy);
+        }
+        _h.Apply(p);
+        AfterEdit(); RenderOverlay();
+    }
+
+    /// <summary>
+    /// How far (as a share of the frame's width and height) the middle of what a crop leaves of a video or picture is from the middle of the whole
+    /// picture, at <paramref name="at"/> seconds into it, with its size and turn there. (0, 0) when it is not cropped.
+    /// </summary>
+    private (double X, double Y) CropCentre(TimelineItem it, double at)
+    {
+        var c = it.Props;
+        if (!c.HasCrop || it.Kind is not (ItemKind.Video or ItemKind.Image)) return (0, 0);
+        double W = Math.Max(1, Stage.Width), H = Math.Max(1, Stage.Height), s = c.ValueAt(KeyProp.Scale, at), pw, ph;
+        if (it.Kind == ItemKind.Video)
+        {
+            // fitted in the frame at its own shape (known from the player that has it), then sized
+            var m = it.Source == _src ? _top : it.Source == _src2 ? _low : null;
+            double va = m is { NaturalVideoWidth: > 0, NaturalVideoHeight: > 0 } ? (double)m.NaturalVideoWidth / m.NaturalVideoHeight : 16.0 / 9;
+            pw = (va > W / H ? W : H * va) * s; ph = (va > W / H ? W / va : H) * s;
+        }
+        else
+        {
+            // drawn 40% of the frame wide, then sized
+            BitmapSource? pic = GifAnimation.IsGif(it.Source) && GifFor(it.Source) is { Frames.Count: > 0 } gif ? gif.Frames[0] : PictureFor(it.Source);
+            double ia = pic is { PixelWidth: > 0, PixelHeight: > 0 } ? (double)pic.PixelWidth / pic.PixelHeight : 1;
+            pw = W * 0.4 * s; ph = pw / ia;
+        }
+        double dx = (c.CropL - c.CropR) / 2 * pw, dy = (c.CropT - c.CropB) / 2 * ph;
+        double turn = c.ValueAt(KeyProp.Rotation, at) * Math.PI / 180;   // turned with the picture
+        double rx = dx * Math.Cos(turn) - dy * Math.Sin(turn), ry = dx * Math.Sin(turn) + dy * Math.Cos(turn);
+        return (rx / W, ry / H);
     }
 
     private void Overlay_MouseUp(object sender, MouseButtonEventArgs e)
     {
+        ShowGuides(false, false);
         _layerId = null; _scalingId = null;
         Overlay.ReleaseMouseCapture();
     }

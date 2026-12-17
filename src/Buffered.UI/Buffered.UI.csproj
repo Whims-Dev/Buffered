@@ -20,6 +20,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Buffered.Core\Buffered.Core.csproj" />
     <Resource Include="..\..\assets\app_256.png" Link="Assets\logo.png" />
+    <Resource Include="Fonts\*.ttf" />
+    <None Include="Fonts\*.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -14,8 +14,11 @@ public enum TrackKind { Video, Audio, Text, Effect }
 public sealed record ItemProps(double Opacity = 1, double Volume = 1, double FadeIn = 0, double FadeOut = 0, double Speed = 1, string? Text = null,
     double PosX = 0.5, double PosY = 0.5, double Scale = 1, double TextSize = 0.08, string Color = "#FFFFFF", ImmutableList<KeyTrack>? Keys = null, double Rotation = 0, double CropL = 0, double CropT = 0, double CropR = 0, double CropB = 0,
     string Font = "Segoe UI", bool Bold = true, bool Italic = false, double Outline = 0, string OutlineColor = "#000000", string? Box = null, double GifSpeed = 1, string? Effect = null, double Amount = 1, double Peak = 0.5, double Hold = 0, string? Style = null, string? Direction = null,
-    string? AnimIn = null, double AnimInDur = 0.5, string? AnimOut = null, double AnimOutDur = 0.5, bool Backdrop = false)
+    string? AnimIn = null, double AnimInDur = 0.5, string? AnimOut = null, double AnimOutDur = 0.5, bool Backdrop = false,
+    double Shadow = 1, string? Highlight = null, string? Words = null)
 {
+    // Shadow (text): 0 for none, 1 for the usual soft shadow, up to 3 for a heavy one. Words (auto captions): when each word is said, as "start end;start end;…" in seconds from
+    // the item's start, one pair for each word of Text; with a Highlight colour the word being said is drawn in it (karaoke captions).
     // Backdrop (videos): the empty part of the frame around the picture is filled with a blurred, darkened copy of it, as tall phone videos often do (CapCut calls it "Canvas: Blur").
 
     /// <summary>The value a property has when it is not animated (the slider's value).</summary>
@@ -467,7 +470,7 @@ public sealed record Project(ImmutableList<Track> Tracks, ImmutableList<double>?
             Opacity = Math.Clamp(np.Opacity, 0, 1),
             Volume = Math.Max(0, np.Volume),
             Speed = Math.Clamp(np.Speed, Effects.MinSpeed, Effects.MaxSpeed),
-            PosX = Math.Clamp(np.PosX, 0, 1), PosY = Math.Clamp(np.PosY, 0, 1),
+            PosX = ItemProps.Limit(KeyProp.PosX, np.PosX), PosY = ItemProps.Limit(KeyProp.PosY, np.PosY),   // past the frame's edge too: a zoomed-in or cropped picture's own middle can lie outside it
             Scale = Math.Clamp(np.Scale, 0.05, 6), TextSize = Math.Clamp(np.TextSize, 0.02, 0.5), Rotation = Math.Clamp(np.Rotation, -360, 360),
             CropL = Math.Clamp(np.CropL, 0, 0.9), CropT = Math.Clamp(np.CropT, 0, 0.9), CropR = Math.Clamp(np.CropR, 0, 0.9), CropB = Math.Clamp(np.CropB, 0, 0.9),
             FadeIn = Math.Clamp(np.FadeIn, 0, item.Length),

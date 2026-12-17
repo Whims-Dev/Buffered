@@ -583,6 +583,21 @@
                                 <StackPanel VerticalAlignment="Center"><TextBlock Text="Switch for SteamVR"/><TextBlock Text="Use the Steam Streaming devices while SteamVR is running. Switching restarts recording." Style="{StaticResource Caption}" Margin="0,5,0,0"/></StackPanel>
                                 <CheckBox x:Name="VrBox" Style="{StaticResource SwitchBox}" HorizontalAlignment="Right" Checked="Setting_Changed" Unchecked="Setting_Changed" AutomationProperties.Name="Switch for SteamVR"/>
                             </Grid>
+                            <Border Height="1" Background="{DynamicResource ControlStrokeColorDefaultBrush}"/>
+                            <Grid Margin="18,12">
+                                <StackPanel VerticalAlignment="Center"><TextBlock Text="Save a clip by voice"/><TextBlock Text="Say the phrase into your mic to save a clip, handy in VR. Windows' English speech recognition listens on this PC; nothing is sent anywhere, and what else you say is never kept." Style="{StaticResource Caption}" Margin="0,5,60,0" TextWrapping="Wrap"/></StackPanel>
+                                <CheckBox x:Name="VoiceBox" Style="{StaticResource SwitchBox}" HorizontalAlignment="Right" Checked="Setting_Changed" Unchecked="Setting_Changed" AutomationProperties.Name="Save a clip by voice"/>
+                            </Grid>
+                            <Grid x:Name="VoiceRows" Margin="18,0,18,12">
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <StackPanel VerticalAlignment="Center"><TextBlock Text="Phrase"/><TextBlock Text="Short, everyday words work best. An unusual word, like &quot;Buffered&quot;, is often missed." Style="{StaticResource Caption}" Margin="0,5,0,0" TextWrapping="Wrap" MaxWidth="300" HorizontalAlignment="Left"/></StackPanel>
+                                <TextBox x:Name="VoicePhraseBox" Width="230" Height="32" HorizontalAlignment="Right" VerticalContentAlignment="Center" MaxLength="40" LostFocus="Setting_Changed" AutomationProperties.Name="Voice phrase"/>
+                                <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,12,0,0"><TextBlock Text="Sensitivity"/><TextBlock Text="Higher catches the phrase more easily; lower saves fewer clips by mistake." Style="{StaticResource Caption}" Margin="0,5,0,0" TextWrapping="Wrap" MaxWidth="300" HorizontalAlignment="Left"/></StackPanel>
+                                <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                                    <Slider x:Name="VoiceSensSlider" Width="230" Minimum="0" Maximum="100" TickFrequency="10" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="VoiceSens_Changed" AutomationProperties.Name="Voice sensitivity"/>
+                                    <TextBlock x:Name="VoiceSensText" Width="40" TextAlignment="Right" VerticalAlignment="Center" FontSize="12" Opacity="0.8"/>
+                                </StackPanel>
+                            </Grid>
                         </StackPanel>
                     </Border>
 

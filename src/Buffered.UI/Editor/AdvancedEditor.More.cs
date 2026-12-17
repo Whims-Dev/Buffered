@@ -41,7 +41,7 @@ public partial class AdvancedEditor
         {
             // "the first clip's": the shape of the first video put on the timeline, or wide until there is one
             _aspectSet = false;
-            _aspect = Video.NaturalVideoWidth > 0 && Video.NaturalVideoHeight > 0 ? (double)Video.NaturalVideoWidth / Video.NaturalVideoHeight : 16.0 / 9;
+            _aspect = _top.NaturalVideoWidth > 0 && _top.NaturalVideoHeight > 0 ? (double)_top.NaturalVideoWidth / _top.NaturalVideoHeight : 16.0 / 9;
         }
         else { _aspect = aspect; _aspectSet = true; }
         FitStage();

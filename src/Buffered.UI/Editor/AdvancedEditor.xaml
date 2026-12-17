@@ -108,6 +108,8 @@
                         <Button Content="Add subtitle" HorizontalAlignment="Stretch" Height="34" Margin="0,0,0,8" Click="AddSubtitle_Click" FontSize="14"/>
                         <Button Content="Add body text" HorizontalAlignment="Stretch" Height="30" Margin="0,0,0,10" Click="AddBody_Click" FontSize="12"/>
                         <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Text="Text goes on its own lane at the playhead. Click it on the timeline to change the words, size, colour and where it sits; drag it in the picture to move it."/>
+                        <Button x:Name="CaptionsButton" Content="Auto captions…" HorizontalAlignment="Stretch" Height="34" Margin="0,16,0,8" Click="AutoCaptions_Click" ToolTip="Writes what is said as short captions, timed to the words, from the sound lanes you pick (recognised on this PC)"/>
+                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Text="Each voice gets its own caption lane and colour. Click a caption to fix its words; drag its edges to change when it shows."/>
                     </StackPanel>
                     <StackPanel x:Name="EffectsTab" Grid.Row="1" Visibility="Collapsed">
                         <Button Content="Transition" Tag="transition" HorizontalAlignment="Stretch" Height="34" Margin="0,0,0,8" Click="EffectAdd_Click" ToolTip="Goes to a colour and back, over the cut. Its properties (colour, where it peaks, how long it holds) make it a dip, a flash and more"/>
@@ -117,14 +119,16 @@
                 </Grid>
             </Border>
 
-            <Border Grid.Column="1" Background="Black" CornerRadius="6" ClipToBounds="True" SizeChanged="Stage_SizeChanged" x:Name="StageHost">
-                <Grid x:Name="Stage" HorizontalAlignment="Center" VerticalAlignment="Center" Width="400" Height="225" ClipToBounds="True">
+            <!-- the surround is grey and the frame black with a thin line around it: what is inside the line is what gets exported -->
+            <Border Grid.Column="1" Background="#333336" CornerRadius="6" ClipToBounds="True" SizeChanged="Stage_SizeChanged" x:Name="StageHost">
+                <Grid>
+                <Grid x:Name="Stage" Background="Black" HorizontalAlignment="Center" VerticalAlignment="Center" Width="400" Height="225" ClipToBounds="True">
                     <Grid x:Name="StageContent" RenderTransformOrigin="0.5,0.5" Background="Transparent" MouseLeftButtonDown="Stage_MouseDown">
                     <Grid x:Name="BackdropHost" Visibility="Collapsed" IsHitTestVisible="False" ClipToBounds="True">
                         <Rectangle x:Name="BackdropPicture"/>
                         <Rectangle x:Name="BackdropShade" Fill="Black"/>
                     </Grid>
-                    <MediaElement x:Name="Video2" LoadedBehavior="Manual" UnloadedBehavior="Manual" ScrubbingEnabled="True" Stretch="Uniform" IsMuted="True" Opacity="0" MediaOpened="Video2_Opened"/>
+                    <MediaElement x:Name="Video2" LoadedBehavior="Manual" UnloadedBehavior="Manual" ScrubbingEnabled="True" Stretch="Uniform" IsMuted="True" Opacity="0" MediaOpened="Video_Opened" MediaFailed="Video_Failed"/>
                     <MediaElement x:Name="Video" LoadedBehavior="Manual" UnloadedBehavior="Manual" ScrubbingEnabled="True" Stretch="Uniform"
                                   MediaOpened="Video_Opened" MediaFailed="Video_Failed"/>
                     <Image x:Name="SeekCover" Visibility="Collapsed" Stretch="Fill" IsHitTestVisible="False"/>
@@ -132,6 +136,8 @@
                     <Canvas x:Name="Overlay" ClipToBounds="True" MouseMove="Overlay_MouseMove" MouseLeftButtonUp="Overlay_MouseUp"/>
                     </Grid>
                     <Rectangle x:Name="EffectCover" Fill="Black" Opacity="0" IsHitTestVisible="False"/>
+                </Grid>
+                <Rectangle x:Name="FrameEdge" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="#B0FFFFFF" StrokeThickness="1" IsHitTestVisible="False"/>
                 </Grid>
             </Border>
 
@@ -183,6 +189,8 @@
                         <StackPanel x:Name="WordsPanel">
                             <TextBlock Text="Words" Margin="0,0,0,4"/>
                             <TextBox x:Name="WordsBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="54" MaxHeight="120" Margin="0,0,0,10" TextChanged="WordsBox_Changed"/>
+                            <TextBlock Text="Look" Margin="0,0,0,4"/>
+                            <ComboBox x:Name="LookBox" Margin="0,0,0,10" SelectionChanged="Look_Changed" ToolTip="A ready-made caption look (font, outline, shadow, word highlight). It changes every text on the selected text's lane; colours and places stay."/>
                             <DockPanel Margin="0,0,0,10"><Button x:Name="KeySize" Tag="TextSize" Style="{StaticResource KeyDiamond}" DockPanel.Dock="Right" Click="Key_Click" MouseRightButtonUp="Key_RightClick" ToolTip="Animate: add or remove a keyframe at the playhead (right-click: remove the animation)"/><TextBlock x:Name="SizeValue" DockPanel.Dock="Right" Style="{StaticResource Caption}"/><TextBlock Text="Size"/></DockPanel>
                             <Slider x:Name="SizeSlider" Minimum="2" Maximum="30" Margin="0,-6,0,10" ValueChanged="Prop_Changed"/>
                             <TextBlock Text="Colour" Margin="0,0,0,6"/>
@@ -196,6 +204,12 @@
                             <DockPanel Margin="0,0,0,10"><TextBlock x:Name="OutlineValue" DockPanel.Dock="Right" Style="{StaticResource Caption}"/><TextBlock Text="Outline"/></DockPanel>
                             <Slider x:Name="OutlineSlider" Minimum="0" Maximum="20" Margin="0,-6,0,6" ValueChanged="Outline_Changed"/>
                             <WrapPanel x:Name="OutlineSwatches" Margin="0,0,0,10"/>
+                            <DockPanel Margin="0,0,0,10"><TextBlock x:Name="ShadowValue" DockPanel.Dock="Right" Style="{StaticResource Caption}"/><TextBlock Text="Shadow"/></DockPanel>
+                            <Slider x:Name="ShadowSlider" Minimum="0" Maximum="300" Margin="0,-6,0,10" ValueChanged="Shadow_Changed"/>
+                            <StackPanel x:Name="HighlightPanel">
+                                <TextBlock Text="Word being said" Margin="0,0,0,6"/>
+                                <WrapPanel x:Name="HighlightSwatches" Margin="0,0,0,10"/>
+                            </StackPanel>
                             <TextBlock Text="Background box" Margin="0,0,0,6"/>
                             <WrapPanel x:Name="BoxSwatches" Margin="0,0,0,10"/>
                             <TextBlock Text="Animation in" Margin="0,4,0,4"/>
@@ -227,10 +241,18 @@
                                 <CheckBox x:Name="BackdropCheck" Content="Blurred background" Margin="0,8,0,0" Click="Backdrop_Click" ToolTip="Fill the bars around the picture with a blurred copy of it (for a wide clip in a tall video)"/>
                                 <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,0" Text="Drag the picture in the preview to choose what stays in the frame. Turn on the position keyframes to follow the action."/>
                             </StackPanel>
+                            <TextBlock Text="Centre" Margin="0,0,0,6"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                <Button Content="Across" Tag="X" Height="30" Margin="0,0,6,0" Click="Centre_Click" ToolTip="Centre it from left to right"/>
+                                <Button Content="Up and down" Tag="Y" Height="30" Margin="0,0,6,0" Click="Centre_Click" ToolTip="Centre it from top to bottom"/>
+                                <Button Content="Both" Tag="XY" Height="30" Click="Centre_Click" ToolTip="Put it in the middle of the frame"/>
+                            </StackPanel>
+                            <StackPanel x:Name="PunchRow">
                             <TextBlock Text="Effects at the playhead" Margin="0,0,0,6"/>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                                 <Button Content="Punch in" Height="30" Margin="0,0,6,0" Click="Punch_Click" ToolTip="A quick zoom in that eases back (P)"/>
                                 <Button Content="Shake" Height="30" Click="Shake_Click" ToolTip="Rattle the picture (X)"/>
+                            </StackPanel>
                             </StackPanel>
                             <TextBlock x:Name="LayoutLabel" Text="Picture in picture" Margin="0,0,0,6"/>
                             <WrapPanel x:Name="LayoutRow" Margin="0,0,0,12">

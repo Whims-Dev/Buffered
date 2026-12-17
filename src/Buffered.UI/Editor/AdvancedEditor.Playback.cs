@@ -41,8 +41,8 @@ public partial class AdvancedEditor
         if (_waiting)
         {
             // the picture is still getting there: the playhead and the sound stand still until it has, so nothing runs ahead of what is shown
-            double vp = Video.Position.TotalSeconds;
-            bool settled = !_seekHold || Stopwatch.GetElapsedTime(_waitSince).TotalMilliseconds > 180;   // a jump gets a moment to show its first picture
+            double vp = _top.Position.TotalSeconds;
+            bool settled = !_opening && (!_seekHold || Stopwatch.GetElapsedTime(_waitSince).TotalMilliseconds > 180);   // a file being opened is not there yet (it reads 0 s), and a jump gets a moment to show its first picture
             if ((Math.Abs(vp - _waitFor) < 0.3 && settled) || Stopwatch.GetElapsedTime(_waitSince).TotalSeconds > 5) EndWait();
             else return;
         }
@@ -91,11 +91,13 @@ public partial class AdvancedEditor
         var showing = p.Tracks.Where(tr => tr.Kind == TrackKind.Video && !tr.Hidden).SelectMany(tr => tr.Items)
                        .Where(i => i.Kind == ItemKind.Video && t >= i.Start - 1e-9 && t < i.End).ToList();
         var active = showing.FirstOrDefault();                 // the topmost picture
-        SyncUnder(showing.Skip(1).FirstOrDefault(), t, seek);  // and the one below it, when they overlap (a cross-dissolve)
+        var under = showing.Skip(1).FirstOrDefault();          // and the one below it, when they overlap (a cross-dissolve, a see-through picture)
+        AssignPlayers(active, under);                          // the players may swap jobs, so no file has to be opened now
+        SyncUnder(under, t, seek, p);
         if (active is null)
         {
-            if (_videoPlaying) { try { Video.Pause(); } catch (InvalidOperationException) { } _videoPlaying = false; }
-            CancelScrub(); Video.Opacity = 0; EmptyText.Visibility = Visibility.Visible;
+            if (_videoPlaying) { try { _top.Pause(); } catch (InvalidOperationException) { } _videoPlaying = false; }
+            CancelScrub(); _top.Opacity = 0; EmptyText.Visibility = Visibility.Visible;
             UpdateBackdrop(null);
             return;
         }
@@ -106,15 +108,19 @@ public partial class AdvancedEditor
         if (_src != active.Source)
         {
             CancelScrub();
+            // while playing, the last picture stays up until the new file shows its picture (opening it leaves the player black, then at the file's start)
+            if (_playing && TakePicture() is { } last) { _openCover = true; SeekCover.Source = last; SeekCover.Visibility = Visibility.Visible; }
+            _opening = true;
             _src = active.Source; _pendingPos = expected; _videoPlaying = false;
-            Video.Source = new Uri(ScrubCache.Existing(active.Source) ?? active.Source);
-            try { Video.Pause(); } catch (InvalidOperationException) { }   // in manual mode the file is only opened once the player is told to do something   // the smooth copy when there is one: the same picture, quick to jump around in
+            _top.Source = new Uri(ScrubCache.Existing(active.Source) ?? active.Source);
+            try { _top.Pause(); } catch (InvalidOperationException) { }   // in manual mode the file is only opened once the player is told to do something   // the smooth copy when there is one: the same picture, quick to jump around in
             BeginWait(expected);
+            _seekHold = _playing;   // and a moment more once it is there, for its first picture to be drawn
         }
         else
         {
-            if (Math.Abs(active.Props.Speed - _lastSpeed) > 1e-6) { Video.SpeedRatio = active.Props.Speed; _lastSpeed = active.Props.Speed; }
-            double drift = Math.Abs(Video.Position.TotalSeconds - expected);
+            if (Math.Abs(active.Props.Speed - _lastSpeed) > 1e-6) { _top.SpeedRatio = active.Props.Speed; _lastSpeed = active.Props.Speed; }
+            double drift = Math.Abs(_top.Position.TotalSeconds - expected);
             if (seek || (_playing && !_waiting && drift > 0.35))
             {
                 // a jump while playing: the picture is paused first, so it keeps showing what it had and then goes straight to the new picture,
@@ -123,13 +129,13 @@ public partial class AdvancedEditor
                 if (seek && !_playing) ScrubTo(expected);   // a jump while paused: see AdvancedEditor.Scrub.cs
                 else
                 {
-                    if (seek && _videoPlaying) { try { Video.Pause(); } catch (InvalidOperationException) { } _videoPlaying = false; _seekHold = _playing; }
-                    try { Video.Position = TimeSpan.FromSeconds(expected); } catch (InvalidOperationException) { }
+                    if (seek && _videoPlaying) { try { _top.Pause(); } catch (InvalidOperationException) { } _videoPlaying = false; _seekHold = _playing; }
+                    try { _top.Position = TimeSpan.FromSeconds(expected); } catch (InvalidOperationException) { }
                     if (_playing) BeginWait(expected);
                 }
             }
-            if (_playing && !_videoPlaying && !_waiting) { Video.Play(); _videoPlaying = true; }
-            else if (!_playing && _videoPlaying && !_frameTimer.IsEnabled && !_scrubBusy) { Video.Pause(); _videoPlaying = false; }
+            if (_playing && !_videoPlaying && !_waiting) { _top.Play(); _videoPlaying = true; }
+            else if (!_playing && _videoPlaying && !_frameTimer.IsEnabled && !_scrubBusy) { _top.Pause(); _videoPlaying = false; }
         }
 
         // fades: the item's own, then its volume. A picture whose sound lanes were all deleted is played silent.
@@ -137,9 +143,9 @@ public partial class AdvancedEditor
         var (fadeIn, fadeOut) = active.Fades;
         if (fadeIn > 0 && into < fadeIn) env = Math.Min(env, into / fadeIn);
         if (fadeOut > 0 && left < fadeOut) env = Math.Min(env, left / fadeOut);
-        Video.Opacity = Math.Clamp(active.Props.ValueAt(KeyProp.Opacity, into) * env, 0, 1);
-        Video.IsMuted = true;   // all sound comes from the sound items, through the mixer
-        ApplyVideoTransform(Video, active);
+        _top.Opacity = Math.Clamp(active.Props.ValueAt(KeyProp.Opacity, into) * env, 0, 1);
+        _top.IsMuted = true;   // all sound comes from the sound items, through the mixer
+        ApplyVideoTransform(_top, active);
         UpdateBackdrop(active);
     }
 
@@ -149,13 +155,13 @@ public partial class AdvancedEditor
     private void UpdateBackdrop(TimelineItem? active)
     {
         if (active is null || !active.Props.Backdrop) { BackdropHost.Visibility = Visibility.Collapsed; return; }
-        if (_backdropBrush is null) BackdropPicture.Fill = _backdropBrush = new VisualBrush(Video) { Stretch = Stretch.UniformToFill };
+        if (_backdropBrush is null) BackdropPicture.Fill = _backdropBrush = new VisualBrush(_top) { Stretch = Stretch.UniformToFill };
         if (BackdropPicture.Effect is not BlurEffect blur) BackdropPicture.Effect = blur = new BlurEffect { KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Performance };
         double radius = Math.Max(8, Stage.Width / 12);
         blur.Radius = radius;
         BackdropPicture.Margin = new Thickness(-radius);   // a blur fades out at its edges: make it bigger than the frame so the edges are cut off
         BackdropShade.Opacity = 1 - ExportGraph.BackdropShade;
-        BackdropHost.Opacity = Video.Opacity;
+        BackdropHost.Opacity = _top.Opacity;
         BackdropHost.Visibility = Visibility.Visible;
     }
 
@@ -177,7 +183,7 @@ public partial class AdvancedEditor
         {
             // where the picture is: fitted in the frame at its own shape, then sized and moved (the topmost lane is listed first)
             double at = _t - it.Start;
-            double va = it.Source == _src && Video.NaturalVideoWidth > 0 && Video.NaturalVideoHeight > 0 ? (double)Video.NaturalVideoWidth / Video.NaturalVideoHeight : 16.0 / 9;
+            double va = it.Source == _src && _top.NaturalVideoWidth > 0 && _top.NaturalVideoHeight > 0 ? (double)_top.NaturalVideoWidth / _top.NaturalVideoHeight : 16.0 / 9;
             double pw = va > W / H ? W : H * va, ph = va > W / H ? W / va : H, s = it.Props.ValueAt(KeyProp.Scale, at);
             double cx = it.Props.ValueAt(KeyProp.PosX, at) * W, cy = it.Props.ValueAt(KeyProp.PosY, at) * H;
             if (Math.Abs(m.X - cx) <= pw * s / 2 && Math.Abs(m.Y - cy) <= ph * s / 2) { hit = it; break; }
@@ -200,7 +206,11 @@ public partial class AdvancedEditor
             // the picture sits centred in the frame at its own shape; the part that is cut off is hidden
             double va = (double)player.NaturalVideoWidth / player.NaturalVideoHeight, sa = Stage.Width / Math.Max(1, Stage.Height);
             double pw = va > sa ? Stage.Width : Stage.Height * va, ph = va > sa ? Stage.Width / va : Stage.Height;
-            double px0 = (Stage.Width - pw) / 2, py0 = (Stage.Height - ph) / 2;
+            // the crop is drawn in the player's own space. The player is only as big as its picture (a uniformly stretched video is centred in the frame,
+            // not stretched over it), so the picture starts at its corner: offsetting by the frame's empty bands put a crop in a 9:16 frame wholly below
+            // the picture, and the clip vanished. Should the player ever fill the frame, the bands are counted.
+            double aw = player.ActualWidth > 1 ? player.ActualWidth : pw, ah = player.ActualHeight > 1 ? player.ActualHeight : ph;
+            double px0 = Math.Max(0, (aw - pw) / 2), py0 = Math.Max(0, (ah - ph) / 2);
             var c = active.Props;
             player.Clip = new RectangleGeometry(new Rect(px0 + c.CropL * pw, py0 + c.CropT * ph, pw * (1 - c.CropL - c.CropR), ph * (1 - c.CropT - c.CropB)));
         }
@@ -209,7 +219,6 @@ public partial class AdvancedEditor
         player.RenderTransform = Math.Abs(s - 1) < 0.001 && Math.Abs(px - 0.5) < 0.001 && Math.Abs(py - 0.5) < 0.001 && Math.Abs(turn) < 0.01
             ? Transform.Identity
             : new TransformGroup { Children = { new ScaleTransform(s, s), new RotateTransform(turn), new TranslateTransform((px - 0.5) * Stage.Width, (py - 0.5) * Stage.Height) } };
-        if (player == Video && SeekCover.Visibility == Visibility.Visible) MirrorCover();
     }
 
     private void FitVideo_Click(object sender, RoutedEventArgs e) => ApplyToSelection(o => o with { Scale = 1, PosX = 0.5, PosY = 0.5 }, "fit");
@@ -283,7 +292,7 @@ public partial class AdvancedEditor
     /// <summary>Zooms the selected video until it covers the whole frame.</summary>
     private void FillVideo_Click(object sender, RoutedEventArgs e)
     {
-        double va = Video.NaturalVideoWidth > 0 && Video.NaturalVideoHeight > 0 ? (double)Video.NaturalVideoWidth / Video.NaturalVideoHeight : _aspect;
+        double va = _top.NaturalVideoWidth > 0 && _top.NaturalVideoHeight > 0 ? (double)_top.NaturalVideoWidth / _top.NaturalVideoHeight : _aspect;
         double fill = Math.Max(_aspect / va, va / _aspect);
         ApplyToSelection(o => o with { Scale = fill, PosX = 0.5, PosY = 0.5 }, "fill");
     }
@@ -300,26 +309,38 @@ public partial class AdvancedEditor
     private void EndWait()
     {
         _waiting = false; _seekHold = false;
+        if (_openCover) { _openCover = false; CancelScrub(); }   // the new file shows its picture now
         _baseT = _t; _clock.Restart(); _mixer.Play(_t);
         StatusText.Text = Hint;
     }
 
-    private void Video_Opened(object sender, RoutedEventArgs e)
+    private bool _opening;     // a new file is being opened in the main player
+    private bool _openCover;   // the last picture is kept up over the player until then
+
+    // both players use the same handlers: what to do depends on the job the player has now
+    private void Video_Opened(object sender, RoutedEventArgs e) { if (ReferenceEquals(sender, _top)) TopOpened(); else LowOpened(); }
+    private void Video_Failed(object sender, ExceptionRoutedEventArgs e) { if (ReferenceEquals(sender, _top)) TopFailed(e); else { _src2 = null; _v2Preloading = false; } }
+
+    private void TopOpened()
     {
+        _opening = false;
+        if (_openCover && !_playing) { _openCover = false; CancelScrub(); }
         try
         {
-            if (!_aspectSet && Video.NaturalVideoWidth > 0 && Video.NaturalVideoHeight > 0) { _aspect = (double)Video.NaturalVideoWidth / Video.NaturalVideoHeight; _aspectSet = true; FitStage(); ShowAspect(); }
-            Video.Position = TimeSpan.FromSeconds(_pendingPos);
-            Video.Play(); _videoPlaying = true;
+            if (!_aspectSet && _top.NaturalVideoWidth > 0 && _top.NaturalVideoHeight > 0) { _aspect = (double)_top.NaturalVideoWidth / _top.NaturalVideoHeight; _aspectSet = true; FitStage(); ShowAspect(); }
+            // Play first, then jump: a jump made before Play in this handler is ignored and the file plays from its start
+            _top.Play(); _videoPlaying = true;
+            _top.Position = TimeSpan.FromSeconds(_pendingPos);
             if (!_playing) { _frameTimer.Stop(); _frameTimer.Interval = TimeSpan.FromMilliseconds(500); _frameTimer.Start(); }   // a file just opened needs longer than a jump inside one before its first picture is shown
             Sync(false);
         }
         catch (InvalidOperationException) { }
     }
 
-    private void Video_Failed(object sender, ExceptionRoutedEventArgs e)
+    private void TopFailed(ExceptionRoutedEventArgs e)
     {
         StatusText.Text = "This file could not be shown: " + e.ErrorException.Message;
-        _src = null;
+        _src = null; _opening = false;
+        if (_openCover) { _openCover = false; CancelScrub(); }
     }
 }

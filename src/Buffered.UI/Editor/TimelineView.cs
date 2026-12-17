@@ -499,7 +499,9 @@ public sealed class TimelineView : FrameworkElement
     {
         double span = laneHeight - 10 * F;
         double y = laneTop + laneHeight - 5 * F - Math.Clamp(it.Props.ValueAt(KeyProp.Volume, _playhead - it.Start), 0, 2) / 2 * span;
-        double x = Math.Clamp((X(it.Start) + X(it.End)) / 2, Math.Max(X(it.Start), HeaderWidth) + 20 * F, Math.Min(X(it.End), ActualWidth) - 20 * F);
+        // kept 20 px inside the visible part of the item; when that part is narrower than 40 px (a short item, or one mostly scrolled away), its middle
+        double lo = Math.Max(X(it.Start), HeaderWidth) + 20 * F, hi = Math.Min(X(it.End), ActualWidth) - 20 * F;
+        double x = lo <= hi ? Math.Clamp((X(it.Start) + X(it.End)) / 2, lo, hi) : (lo + hi) / 2;
         return (x, y);
     }
 

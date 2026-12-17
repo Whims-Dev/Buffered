@@ -155,7 +155,31 @@ public partial class MainWindow
 
         var data = new DataObject(DataFormats.FileDrop, paths);
         data.SetData("Buffered.Clips", paths);
-        DragDrop.DoDragDrop((DependencyObject)sender, data, DragDropEffects.Copy);
+        // a card with the clips follows the mouse, here and over other apps
+        var source = (UIElement)sender;
+        _dragGhost = new ClipDragGhost(this, items.Where(c => File.Exists(c.Path)).ToList());
+        GiveFeedbackEventHandler follow = (_, _) => _dragGhost?.Move();
+        source.GiveFeedback += follow;
+        try { DragDrop.DoDragDrop(source, data, DragDropEffects.Copy); }
+        finally { source.GiveFeedback -= follow; _dragGhost?.Close(); _dragGhost = null; ClearDropFolder(); }
+    }
+
+    private ClipDragGhost? _dragGhost;
+    private ToggleButton? _dropFolder;
+
+    /// <summary>The folder the clips are over lights up in the accent colour, and the card says what dropping there does.</summary>
+    private void ShowDropFolder(ToggleButton b, string hint)
+    {
+        if (_dropFolder != b) ClearDropFolder();
+        _dropFolder = b;
+        b.Background = new SolidColorBrush(Color.FromArgb(0x40, 0xE6, 0xD3, 0x70));
+        if (_dragGhost is not null) _dragGhost.Hint = hint;
+    }
+
+    private void ClearDropFolder()
+    {
+        if (_dropFolder is not null) { _dropFolder.ClearValue(BackgroundProperty); _dropFolder = null; }
+        if (_dragGhost is not null) _dragGhost.Hint = ClipDragGhost.Anywhere;
     }
 
     private void Card_Click(object sender, MouseButtonEventArgs e)
@@ -381,10 +405,16 @@ public partial class MainWindow
         if (folder is not null || view == "none")   // dropping on Unsorted takes clips out of their folder
         {
             var target = folder ?? "";
-            b.DragOver += (_, e) => { e.Effects = e.Data.GetDataPresent("Buffered.Clips") ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
+            b.DragOver += (_, e) =>
+            {
+                bool clips = e.Data.GetDataPresent("Buffered.Clips");
+                e.Effects = clips ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true;
+                if (clips) ShowDropFolder(b, folder is null ? "Take out of its folder" : "Move to " + name);
+            };
+            b.DragLeave += (_, _) => { if (_dropFolder == b) ClearDropFolder(); };
             b.Drop += async (_, e) =>
             {
-                e.Handled = true;
+                e.Handled = true; ClearDropFolder();
                 if (e.Data.GetData("Buffered.Clips") is not string[] paths) return;
                 var set = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
                 await MoveClipsAsync(_allClips.Where(c => set.Contains(c.Path)).ToList(), target);

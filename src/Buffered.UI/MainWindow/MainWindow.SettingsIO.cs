@@ -38,6 +38,10 @@ public partial class MainWindow
         HotkeyChip.Text = _settings.Hotkey;
         FolderText.Text = _settings.OutDir;
         VrBox.IsChecked = _settings.VrAutoSwitch;
+        VoiceBox.IsChecked = _settings.VoiceClip;
+        VoicePhraseBox.Text = _settings.VoicePhrase;
+        VoiceSensSlider.Value = _settings.VoiceSensitivity; VoiceSensText.Text = $"{_settings.VoiceSensitivity}";
+        VoiceRows.Visibility = _settings.VoiceClip ? Visibility.Visible : Visibility.Collapsed;
         SoundBox.IsChecked = _settings.SaveSound;
         CompBox.IsChecked = _settings.GameVolumeComp;
         _games.Clear();
@@ -290,6 +294,12 @@ public partial class MainWindow
     private void SelectTimeline() =>
         TimelineBox.SelectedItem = TimelineChoices.FirstOrDefault(c => c.Id == _settings.TimelineDetail) ?? TimelineChoices[0];
 
+    private void VoiceSens_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        VoiceSensText.Text = $"{e.NewValue:0}";
+        Setting_Changed(sender, e);
+    }
+
     private void Setting_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
@@ -309,6 +319,10 @@ public partial class MainWindow
         if (MicBox.SelectedItem is AudioChoice mi) _settings.MicDevice = mi.Id;
         _settings.VrAutoSwitch = VrBox.IsChecked == true;
         _settings.SaveSound = SoundBox.IsChecked == true;
+        _settings.VoiceClip = VoiceBox.IsChecked == true;
+        VoiceRows.Visibility = _settings.VoiceClip ? Visibility.Visible : Visibility.Collapsed;
+        if (VoicePhraseBox.Text.Trim().Length > 0) _settings.VoicePhrase = VoicePhraseBox.Text.Trim();
+        _settings.VoiceSensitivity = (int)Math.Round(VoiceSensSlider.Value);
         _settings.GameVolumeComp = CompBox.IsChecked == true;
         _settings.WindowApps = string.Join(", ", _games);
         _settings.KeepWindowVisible = KeepVisibleBox.IsChecked == true;

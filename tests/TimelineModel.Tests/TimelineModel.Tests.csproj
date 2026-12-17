@@ -16,6 +16,7 @@
     <Compile Include="..\..\src\Buffered.UI\Editor\Transitions.cs" Link="Transitions.cs" />
     <Compile Include="..\..\src\Buffered.UI\Editor\TextAnimations.cs" Link="TextAnimations.cs" />
     <Compile Include="..\..\src\Buffered.UI\Editor\Ducking.cs" Link="Ducking.cs" />
+    <Compile Include="..\..\src\Buffered.UI\Editor\Captions.cs" Link="Captions.cs" />
   </ItemGroup>
 
 </Project>

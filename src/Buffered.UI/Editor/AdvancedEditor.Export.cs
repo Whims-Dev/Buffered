@@ -96,8 +96,9 @@ public partial class AdvancedEditor
             if (GifFor(it.Source) is { } gif) sequences[it.Id] = WriteGifSequence(it, gif, choice.Fps, work);
 
         // a typewriter is drawn out as one picture of the words for every frame (the letters shown so far, in their places)
-        foreach (var it in project.Items.Where(i => i.Kind == ItemKind.Text && i.Props.AnimIn == TextAnimations.Typewriter))
-            sequences[it.Id] = WriteTypewriterSequence(it, h, choice.Fps, work);
+        // so is a caption that lights up the word being said
+        foreach (var it in project.Items.Where(i => i.Kind == ItemKind.Text && (i.Props.AnimIn == TextAnimations.Typewriter || i.Props.Highlight is not null && i.Props.Words is not null)))
+            sequences[it.Id] = WriteTextSequence(it, h, choice.Fps, work);
 
         var plan = ExportGraph.Build(project, options, i => _mixer.PathOf($"{i.Source}#{i.Stream}"), i => layers.TryGetValue(i.Id, out var p) ? p : null,
             i => sequences.TryGetValue(i.Id, out var s) ? s : null);
@@ -183,33 +184,37 @@ public partial class AdvancedEditor
     /// Draws a text item as a tight transparent picture of its words (with room for the shadow), at the biggest size the item ever has.
     /// The export scales it down and puts it where each moment needs, so the words can move and grow smoothly.
     /// </summary>
-    /// <summary>The pictures of a typewriter, one per frame: each letter count is drawn once and copied for the frames that show it.</summary>
-    private string WriteTypewriterSequence(TimelineItem it, int H, int fps, string work)
+    /// <summary>
+    /// The pictures of text that changes as it plays (a typewriter, or a caption lighting up the word being said), one per frame:
+    /// each different picture is drawn once and copied for the frames that show it.
+    /// </summary>
+    private string WriteTextSequence(TimelineItem it, int H, int fps, string work)
     {
-        string dir = Path.Combine(work, "tw_" + it.Id.ToString("N"));
+        string dir = Path.Combine(work, "tx_" + it.Id.ToString("N"));
         Directory.CreateDirectory(dir);
         int letters = (it.Props.Text ?? "").Length;
-        var written = new Dictionary<int, string>();
+        var written = new Dictionary<(int, int), string>();
         int frames = (int)Math.Ceiling(it.Length * fps) + 1;
         for (int k = 0; k < frames; k++)
         {
-            int shown = TextAnimations.Revealed(it.Props, k / (double)fps, letters);
+            double t = k / (double)fps;
+            int shown = TextAnimations.Revealed(it.Props, t, letters);
+            int word = it.Props.Highlight is null ? -1 : Captions.WordAt(it.Props.Words, t) ?? -1;
             string file = Path.Combine(dir, $"{k + 1:00000}.png");
-            if (written.TryGetValue(shown, out var first)) File.Copy(first, file, overwrite: true);
-            else { RenderTextLayer(it, H, file, shown); written[shown] = file; }
+            if (written.TryGetValue((shown, word), out var first)) File.Copy(first, file, overwrite: true);
+            else { RenderTextLayer(it, H, file, shown, word < 0 ? null : word); written[(shown, word)] = file; }
         }
         return Path.Combine(dir, "%05d.png");
     }
 
-    private void RenderTextLayer(TimelineItem it, int H, string path, int? reveal = null)
+    private void RenderTextLayer(TimelineItem it, int H, string path, int? reveal = null, int? word = null)
     {
-        double k = H / Math.Max(1, Stage.Height);
         double biggest = ExportGraph.TextRenderSize(it.Props);
-        var tb = new OutlinedText { Effect = new DropShadowEffect { BlurRadius = 6 * k, ShadowDepth = 1 * k, Opacity = 0.75 } };
+        var tb = new OutlinedText();
         tb.Apply(it.Props, H * biggest);
-        tb.Reveal = reveal;
+        tb.Reveal = reveal; tb.HighlightWord = word;
         tb.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        int pad = (int)Math.Ceiling(10 * k * Math.Max(1, biggest * 12));
+        int pad = (int)Math.Ceiling(10 * (H / Math.Max(1, Stage.Height)) * Math.Max(1, biggest * 12));
         int W = Math.Max(2, (int)Math.Ceiling(tb.DesiredSize.Width) + 2 * pad), Hh = Math.Max(2, (int)Math.Ceiling(tb.DesiredSize.Height) + 2 * pad);
         W += W % 2; Hh += Hh % 2;
         var canvas = new Canvas { Width = W, Height = Hh, Background = Brushes.Transparent };
@@ -346,11 +351,13 @@ internal sealed class ExportProgress : Window
     public event Action? CancelRequested;
     private bool _finished;
 
-    public ExportProgress(Window? owner)
+    private readonly TextBlock _heading;
+
+    public ExportProgress(Window? owner, string title = "Exporting", string heading = "Making your video…")
     {
-        Title = "Exporting"; Owner = owner; WindowStartupLocation = WindowStartupLocation.CenterOwner; Width = 420; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false;
+        Title = title; Owner = owner; WindowStartupLocation = WindowStartupLocation.CenterOwner; Width = 420; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false;
         var stack = new StackPanel { Margin = new Thickness(22) };
-        stack.Children.Add(new TextBlock { Text = "Making your video…", FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 14) });
+        stack.Children.Add(_heading = new TextBlock { Text = heading, FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 14), TextWrapping = TextWrapping.Wrap });
         stack.Children.Add(_bar); stack.Children.Add(_text);
         var cancel = new Button { Content = "Cancel", Height = 34, MinWidth = 84, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
         cancel.Click += (_, _) => { _text.Text = "Cancelling…"; CancelRequested?.Invoke(); };
@@ -360,6 +367,7 @@ internal sealed class ExportProgress : Window
     }
 
     public void Report(double fraction) { _bar.Value = fraction; _text.Text = $"{fraction * 100:0}%"; }
+    public void Report(double fraction, string heading) { _heading.Text = heading; Report(fraction); }
 
     public new void Close() { _finished = true; base.Close(); }
 }

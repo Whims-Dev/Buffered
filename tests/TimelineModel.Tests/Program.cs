@@ -373,4 +373,57 @@ Project Base() => Project.Empty((TrackKind.Video, "V1"), (TrackKind.Video, "V2")
   var lp = new ItemProps().WithFrames(KeyProp.Volume, Ducking.Keys(music, new[] { later }, 5, -15, 0.3).ToImmutableList());
   Check(Math.Abs(lp.ValueAt(KeyProp.Volume, 5.5) - low) < 0.01 && Near(lp.ValueAt(KeyProp.Volume, 3), 1), "where the other sound is on the timeline is taken into account"); }
 
+{
+    // auto captions: words from whisper become short captions
+    string json = """{"transcription":[{"offsets":{"from":0,"to":0},"text":""},{"offsets":{"from":90,"to":200},"text":" Risk"},{"offsets":{"from":200,"to":350},"text":" all"},{"offsets":{"from":350,"to":550},"text":" your"},{"offsets":{"from":550,"to":750},"text":" aura"},{"offsets":{"from":750,"to":900},"text":" for"},{"offsets":{"from":900,"to":1100},"text":" this"},{"offsets":{"from":1100,"to":1600},"text":" moment"},{"offsets":{"from":1600,"to":1650},"text":"."},{"offsets":{"from":3000,"to":3400},"text":" [BLANK_AUDIO]"},{"offsets":{"from":5000,"to":5400},"text":" RUN"},{"offsets":{"from":5400,"to":5600},"text":"!"}]}""";
+    var words = Captions.ParseWhisperJson(json);
+    Check(words.Count == 8 && words[6].Text == "moment." && words[^1].Text == "RUN!" && Near(words[0].Start, 0.09), "whisper's words are read, empty ones and [BLANK_AUDIO] left out, punctuation joined to its word");
+    var lines = Captions.Group(words);
+    Check(lines.Select(l => l.Text).SequenceEqual(new[] { "Risk all your", "aura for this", "moment.", "RUN!" }), "words are grouped three at a time, a sentence's end starts a new caption");
+    Check(Near(lines[0].End, lines[1].Start) && lines[2].End < 3 && lines[3].End - lines[3].Start >= 0.4 - 1e-9, "close captions run on into the next, a caption before a pause ends soon after its words, every one shows long enough to read");
+    Check(lines.Zip(lines.Skip(1)).All(x => x.First.End <= x.Second.Start + 1e-9), "captions never overlap");
+    // with whisper's word alignment (-ojf -dtw): each word starts when the alignment heard its first piece, not when the segment says
+    string full = """{"transcription":[{"offsets":{"from":0,"to":5110},"text":" Hey babe, I'll","tokens":[ {"text":"[_BEG_]","offsets":{"from":0,"to":0},"t_dtw":-1},{"text":" Hey","offsets":{"from":0,"to":1270},"t_dtw":274},{"text":" babe","offsets":{"from":2630,"to":3000},"t_dtw":300}, {"text":",","offsets":{"from":3000,"to":3000},"t_dtw":302},{"text":" I","offsets":{"from":3000,"to":3020},"t_dtw":614},{"text":"'ll","offsets":{"from":3530,"to":5110},"t_dtw":620},{"text":"[_TT_255]","offsets":{"from":5110,"to":5110},"t_dtw":-1}]}, {"offsets":{"from":5110,"to":9000},"text":" [BLANK_AUDIO]","tokens":[{"text":" [","offsets":{"from":5110,"to":5200},"t_dtw":700}]}]}""";
+    var aligned = Captions.ParseWhisperJson(full);
+    Check(aligned.Select(w => w.Text).SequenceEqual(new[] { "Hey", "babe,", "I'll" }), "aligned words: pieces of a word joined (I + 'll), punctuation kept with its word, markers left out");
+    Check(Math.Abs(aligned[0].Start - (2.74 - Captions.AlignLead)) < 1e-6 && Math.Abs(aligned[2].Start - (6.14 - Captions.AlignLead)) < 1e-6, "aligned words start at the alignment's time (a little sooner), not the segment's");
+    Check(aligned[1].End <= aligned[2].Start && aligned[1].End - aligned[1].Start < 1, "a word before a pause ends soon after it is said");
+    string enc = Captions.EncodeWords(new[] { (0.0, 0.3), (0.31, 0.7) });
+    Check(Captions.WordAt(enc, -0.1) is null && Captions.WordAt(enc, 0.1) == 0 && Captions.WordAt(enc, 0.305) == 0 && Captions.WordAt(enc, 0.5) == 1 && Captions.WordAt(enc, 5) == 1, "the word being said: the last one started, lit until the next starts");
+    var longWords = Captions.Group(new[] { new Captions.Word(0, 0.5, "Unbelievably"), new Captions.Word(0.5, 1, "terrifying"), new Captions.Word(1, 1.2, "place") });
+    Check(longWords.Count >= 2, "long words make shorter captions, so they fit the width");
+
+    // the sound handed to whisper: 48 kHz stereo becomes 16 kHz mono, the right part of it
+    string dir = Path.Combine(Path.GetTempPath(), "bf-captions-test"); Directory.CreateDirectory(dir);
+    string pcm = Path.Combine(dir, "in.pcm"), wav = Path.Combine(dir, "out.wav");
+    using (var w = new BinaryWriter(File.Create(pcm)))
+        for (int i = 0; i < 48000 * 2; i++) { short v = (short)(i < 48000 ? 1000 : -2000); w.Write(v); w.Write(v); }   // 1 s at 1000, then 1 s at -2000
+    Captions.WriteWav16k(pcm, 0.5, 1.0, wav);
+    var bytes = File.ReadAllBytes(wav);
+    int rate = BitConverter.ToInt32(bytes, 24), channels = BitConverter.ToInt16(bytes, 22), dataLen = BitConverter.ToInt32(bytes, 40);
+    short first = BitConverter.ToInt16(bytes, 44), last = BitConverter.ToInt16(bytes, bytes.Length - 2);
+    Check(rate == 16000 && channels == 1 && dataLen == 16000 * 2 && bytes.Length == 44 + dataLen, "the sound is written as one second of 16 kHz mono");
+    Check(first == 1000 && last == -2000, "from the half-second mark (both channels mixed)");
+
+    // and the real thing, when whisper and a clip with a voice track are here
+    string? whisperDir = Environment.GetEnvironmentVariable("BUFFERED_WHISPER");
+    string stems = @"D:\Clips\SlashCo VR\.VRChat_2026-12-06_23-30-31.stems.mka";
+    if (whisperDir is not null && File.Exists(stems))
+    {
+        string real = Path.Combine(dir, "mic.pcm"), realWav = Path.Combine(dir, "mic.wav");
+        var dec = new System.Diagnostics.ProcessStartInfo("ffmpeg") { UseShellExecute = false, CreateNoWindow = true };
+        foreach (var a in new[] { "-v", "error", "-y", "-i", stems, "-map", "0:2", "-ac", "2", "-ar", "48000", "-f", "s16le", real }) dec.ArgumentList.Add(a);
+        System.Diagnostics.Process.Start(dec)!.WaitForExit();
+        Captions.WriteWav16k(real, 0, 1000, realWav);
+        var run = new System.Diagnostics.ProcessStartInfo(Path.Combine(whisperDir, "whisper-cli.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
+        foreach (var a in new[] { "-m", Path.Combine(whisperDir, "ggml-small.en-q5_1.bin"), "-f", realWav, "-l", "en", "-ojf", "-dtw", "small.en", "-nfa", "-of", Path.Combine(dir, "mic"), "-np", "-t", "8" }) run.ArgumentList.Add(a);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        using (var pr = System.Diagnostics.Process.Start(run)!) { pr.StandardError.ReadToEnd(); pr.WaitForExit(); }
+        var heard = Captions.Group(Captions.ParseWhisperJson(File.ReadAllText(Path.Combine(dir, "mic.json"))));
+        Console.WriteLine($"      {heard.Count} captions in {sw.Elapsed.TotalSeconds:0.0} s: " + string.Join(" | ", heard.Take(4).Select(l => $"{l.Start:0.0}-{l.End:0.0} {l.Text}")));
+        Check(heard.Count > 0 && heard[0].Start < heard[0].End, "a real voice track gives timed captions");
+    }
+    else Console.WriteLine("skip  (no whisper or sample clip here: the real captions test was not done)");
+}
+
 Console.WriteLine(fails == 0 ? "all passed" : $"{fails} FAILED"); return fails;
