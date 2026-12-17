@@ -89,7 +89,9 @@ sealed partial class TrayApp : ApplicationContext
                 _vrAtStart = AudioDevices.IsSteamVrRunning();
                 _engine = new RecorderEngine(_settings);
                 _engine.Note += LogLine;
+                _engine.MicSound += OnMicSound;
                 _engine.Start();
+                ApplyVoice();
                 _engine.NeedsRestart += reason => { LogLine($"restarting: {reason}"); if (!_stopped && !_quit) RelaunchSoon(false); }; // e.g. the game window closed or was resized
                 _error = null; _starting = false; _startAttempt = 0;
                 LogLine($"recording started ({_engine.OutputWidth}x{_engine.OutputHeight})");
@@ -245,6 +247,7 @@ sealed partial class TrayApp : ApplicationContext
         new Thread(() => { Thread.Sleep(6000); Environment.Exit(0); }) { IsBackground = true, Name = "exit-watchdog" }.Start();
         _timer.Stop();
         _tray.Visible = false;
+        StopVoice();
         lock (_engineLock) { _engine?.Dispose(); _engine = null; }
         _tray.Dispose();
         ExitThread();

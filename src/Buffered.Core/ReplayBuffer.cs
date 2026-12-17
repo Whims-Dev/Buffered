@@ -57,7 +57,8 @@ internal sealed class ReplayBuffer
 
     /// <summary>Writes the buffered video to an MP4 (stream copy, no re-encode). Returns the file path.</summary>
     public string Save(string folder, int fps, string? label = null, double? lastSeconds = null, IReadOnlyList<AudioTrack>? tracks = null, bool separateTracks = false,
-                       IReadOnlyDictionary<string, double>? gains = null, IReadOnlySet<string>? outOfMix = null, Action? onCaptured = null)
+                       IReadOnlyDictionary<string, double>? gains = null, IReadOnlySet<string>? outOfMix = null, Action? onCaptured = null,
+                       AudioTrack? leak = null)
     {
         Packet[] snapshot;
         lock (_lock) snapshot = _packets.ToArray();
@@ -76,7 +77,7 @@ internal sealed class ReplayBuffer
         string work = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Buffered", "tmp");
         Directory.CreateDirectory(work);
         var (stamp, mp4) = Reserve(folder, label);
-        try { return SaveAs(stamp, mp4, work, folder, fps, snapshot, start, tracks, separateTracks, gains, outOfMix, onCaptured); }
+        try { return SaveAs(stamp, mp4, work, folder, fps, snapshot, start, tracks, separateTracks, gains, outOfMix, onCaptured, leak); }
         finally { lock (Reserved) Reserved.Remove(mp4); }
     }
 
@@ -100,7 +101,7 @@ internal sealed class ReplayBuffer
     }
 
     private static string SaveAs(string stamp, string mp4, string work, string folder, int fps, Packet[] snapshot, int start, IReadOnlyList<AudioTrack>? tracks,
-                                 bool separateTracks, IReadOnlyDictionary<string, double>? gains, IReadOnlySet<string>? outOfMix, Action? onCaptured)
+                                 bool separateTracks, IReadOnlyDictionary<string, double>? gains, IReadOnlySet<string>? outOfMix, Action? onCaptured, AudioTrack? leak)
     {
         string raw = Path.Combine(work, $".{stamp}.h264");
 
@@ -118,10 +119,31 @@ internal sealed class ReplayBuffer
                     tracks[t].ExtractTo(pf, videoStartHns);
                 pcmFiles.Add((pcm, tracks[t]));
             }
+        // sound recorded only to be taken out of Game (SteamVR playing the headset mic); never part of the clip
+        string? leakPcm = null;
+        if (leak is not null && pcmFiles.Any(p => p.Track.Name == "Game"))
+        {
+            leakPcm = Path.Combine(work, $".{stamp}.leak.pcm");
+            using var pf = new FileStream(leakPcm, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20);
+            leak.ExtractTo(pf, videoStartHns);
+        }
 
         // Everything that goes into the clip has now been copied out of memory. Anything that happens from here on
         // (like the save sound) is not part of the clip.
         onCaptured?.Invoke();
+
+        // a copy of the user's voice in the Game sound is taken out, so the voice is not doubled: first exactly, what SteamVR played (it plays the
+        // headset mic into a hidden output, which the Game recording hears); then, as a safety net, anything left that copies the Mic
+        var gameFile = pcmFiles.FirstOrDefault(p => p.Track.Name == "Game"); var micFile = pcmFiles.FirstOrDefault(p => p.Track.Name == "Mic");
+        if (leakPcm is not null)
+        {
+            try { MicEcho.RemoveExact(gameFile.Path, gameFile.Track.Channels, leakPcm, leak!.Channels); }
+            catch (Exception ex) when (ex is IOException or OutOfMemoryException or UnauthorizedAccessException) { }
+            try { File.Delete(leakPcm); } catch { }
+        }
+        if (gameFile.Track is not null && micFile.Track is not null)
+            try { MicEcho.Clean(gameFile.Path, gameFile.Track.Channels, micFile.Path, micFile.Track.Channels); }
+            catch (Exception ex) when (ex is IOException or OutOfMemoryException or UnauthorizedAccessException) { }   // the clip is saved as it was
 
         var args = new List<string> { "-hide_banner", "-loglevel", "error", "-y", "-f", "h264", "-framerate", fps.ToString(), "-i", raw };
         foreach (var (path, track) in pcmFiles)

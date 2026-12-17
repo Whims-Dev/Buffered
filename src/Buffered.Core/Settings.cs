@@ -154,6 +154,12 @@ public sealed class Settings
     public bool SeparateTracks { get; set; }
     /// <summary>Play a short sound when a clip is saved with the hotkey. Buffered never shows Windows notifications.</summary>
     public bool SaveSound { get; set; } = true;
+    /// <summary>Save a clip when the user says <see cref="VoicePhrase"/> into the recorded mic (handy in VR, where a key is out of reach). Off by default.</summary>
+    public bool VoiceClip { get; set; }
+    /// <summary>What to say to save a clip. Short, common words are heard best; an unusual word (such as "Buffered") is often missed.</summary>
+    public string VoicePhrase { get; set; } = "clip that";
+    /// <summary>How readily the phrase is taken, 0 to 100: higher catches more (and risks clips from talk that only sounds like it), lower is stricter.</summary>
+    public int VoiceSensitivity { get; set; } = 50;
     /// <summary>Use the Steam Streaming devices instead while SteamVR is running.</summary>
     public bool VrAutoSwitch { get; set; } = true;
     /// <summary>Draws the clip manager window on the CPU so it uses no VRAM. Applies on next launch.</summary>

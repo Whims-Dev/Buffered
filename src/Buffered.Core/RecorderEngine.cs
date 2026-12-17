@@ -12,6 +12,16 @@ public sealed class RecorderEngine : IDisposable
     private FramePipeline? _pipe;
     private ReplayBuffer? _buffer;
     private readonly List<AudioTrack> _tracks = new();
+    /// <summary>
+    /// In VR, what SteamVR itself plays, recorded on its own and never put in a clip. Steam Link plays the headset mic into a hidden output
+    /// ("Speakers (Steam Streaming Microphone)") so Windows can offer it as a microphone; Windows' "everything except Discord" recording hears
+    /// that playback too, which put the user's voice in the Game track as well as the Mic track. Windows can leave only one program out of such a
+    /// recording, so this sound is taken out of Game when a clip is saved instead.
+    /// </summary>
+    private AudioTrack? _steamVr;
+    /// <summary>The recorded mic's sound as it arrives (48 kHz 16-bit, with the given number of channels), for the voice command.</summary>
+    public event Action<byte[], int>? MicSound;
+    private string? _audioLogged;   // the sound devices last written to the log
     private int _fps;
 
     public RecorderEngine(Settings settings) => _s = settings;
@@ -218,6 +228,11 @@ public sealed class RecorderEngine : IDisposable
                     game.Start(); _tracks.Add(game);
                     var own = new AudioTrack(a.Name, a.Pid, NAudio.CoreAudioApi.ProcessLoopbackMode.IncludeTargetProcessTree, timeline, _eff.BufferSeconds, _s.GameVolumeComp, _s.CompressAudioMemory);
                     own.Start(); _tracks.Add(own);
+                    if (pick.Vr && SteamVrPid() is { } vr)
+                    {
+                        _steamVr = new AudioTrack("SteamVR", vr, NAudio.CoreAudioApi.ProcessLoopbackMode.IncludeTargetProcessTree, timeline, _eff.BufferSeconds, false, _s.CompressAudioMemory);
+                        _steamVr.Start();
+                    }
                 }
                 else if (pick.Game is not null)
                 {
@@ -227,6 +242,7 @@ public sealed class RecorderEngine : IDisposable
                 if (pick.Mic is not null)
                 {
                     var t = new AudioTrack("Mic", pick.Mic, loopback: false, channels: 1, timeline, _eff.BufferSeconds, compress: _s.CompressAudioMemory);
+                    t.Heard += (d, ch) => MicSound?.Invoke(d, ch);
                     t.Start(); _tracks.Add(t);
                 }
                 UpdateDescription();
@@ -245,9 +261,20 @@ public sealed class RecorderEngine : IDisposable
         _follow.Start();
     }
 
+    /// <summary>SteamVR's server (it plays the headset mic), if it is running.</summary>
+    private static uint? SteamVrPid()
+    {
+        foreach (var p in System.Diagnostics.Process.GetProcessesByName("vrserver"))
+            using (p) return (uint)p.Id;
+        return null;
+    }
+
     private void UpdateDescription()
     {
         AudioDescription = _tracks.Count == 0 ? "" : (VrMode ? "VR · " : "") + string.Join(" + ", _tracks.Select(t => t.DeviceName));
+        // the log says what is recorded, and which output Windows plays to (a VR mic's hidden output becoming the default doubles the voice into Game)
+        string seen = $"{(VrMode ? "VR, " : "")}{string.Join(", ", _tracks.Select(t => $"{t.Name}: {t.DeviceName}"))}{(_steamVr is null ? "" : " (SteamVR's own sound taken out of Game)")}; Windows output: {AudioDevices.DefaultOutputName() ?? "none"}";
+        if (seen != _audioLogged) { _audioLogged = seen; Note?.Invoke("audio: " + seen); }
     }
 
     private void FollowLoop()
@@ -318,7 +345,7 @@ public sealed class RecorderEngine : IDisposable
     public string SaveClip(string? label = null, double? lastSeconds = null, Action? onCaptured = null)
     {
         if (_buffer is null) throw new InvalidOperationException("The recorder is not running.");
-        AudioTrack[] tracks; lock (_audioLock) tracks = _tracks.ToArray();
+        AudioTrack[] tracks; AudioTrack? steamVr; lock (_audioLock) { tracks = _tracks.ToArray(); steamVr = _steamVr; }
         // This game's own volume and folder, if it has them. Read now (not at start) so changing them applies to the next clip.
         var profile = _s.ProfileFor(_gameName);
         string folder = _s.OutDir;
@@ -336,14 +363,14 @@ public sealed class RecorderEngine : IDisposable
             gains[AppName] = appSetting.GainDb;
             if (!appSetting.InMix) outOfMix.Add(AppName);
         }
-        return _buffer.Save(folder, _fps, label, lastSeconds, tracks, _s.SeparateTracks, gains, outOfMix, onCaptured);
+        return _buffer.Save(folder, _fps, label, lastSeconds, tracks, _s.SeparateTracks, gains, outOfMix, onCaptured, steamVr);
     }
 
     public void Dispose()
     {
         _following = false;
         _follow?.Join(3000);
-        lock (_audioLock) { foreach (var t in _tracks) t.Dispose(); _tracks.Clear(); }
+        lock (_audioLock) { foreach (var t in _tracks) t.Dispose(); _tracks.Clear(); _steamVr?.Dispose(); _steamVr = null; }
         _pipe?.Dispose();
         _enc?.Dispose();
         _cap?.Dispose();

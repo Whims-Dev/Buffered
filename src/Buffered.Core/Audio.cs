@@ -155,6 +155,8 @@ internal sealed class AudioTrack : IDisposable
     public long HeldBytes { get { lock (_lock) return _heldFrames * _storedBytes; } }
     public string DeviceId { get; private set; }
     public string DeviceName { get; private set; }
+    /// <summary>Every block of sound as it arrives (48 kHz, 16-bit, with the track's channels): for listening to the mic for the voice command.</summary>
+    public event Action<byte[], int>? Heard;
     /// <summary>True if Windows stopped the capture (for example the device was unplugged).</summary>
     public volatile bool Stopped;
 
@@ -292,6 +294,7 @@ internal sealed class AudioTrack : IDisposable
         Buffer.BlockCopy(e.Buffer, 0, data, 0, data.Length);
         ApplyVolumeCompensation(data);
         UpdateLevel(data);
+        Heard?.Invoke(data, _channels);
 
         lock (_lock)
         {

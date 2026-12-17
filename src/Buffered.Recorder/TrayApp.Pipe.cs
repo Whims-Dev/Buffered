@@ -86,6 +86,8 @@ sealed partial class TrayApp
         _settings.PauseHotkey = s.PauseHotkey;
         _settings.StopHotkey = s.StopHotkey;
         _settings.ClipKeys = s.ClipKeys;
+        _settings.VoiceClip = s.VoiceClip; _settings.VoicePhrase = s.VoicePhrase; _settings.VoiceSensitivity = s.VoiceSensitivity;
+        ApplyVoice();
         if (_settings.Hotkey != s.Hotkey)
         {
             _settings.Hotkey = s.Hotkey;
